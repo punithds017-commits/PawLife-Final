@@ -88,13 +88,13 @@ def init_ai(app, db_path, get_db):
             pid = int(pet_id)
         except (TypeError, ValueError):
             raise LookupError
-        pet = get_db().execute("SELECT * FROM dogs WHERE id=? AND user_id=?", (pid, g.user["id"])).fetchone()
+        pet = get_db().execute("SELECT * FROM dogs WHERE archived=0 AND id=? AND user_id=?", (pid, g.user["id"])).fetchone()
         if not pet:
             raise LookupError
         return pet
 
     def my_pets():
-        return get_db().execute("SELECT id,name,pet_type FROM dogs WHERE user_id=? ORDER BY name", (g.user["id"],)).fetchall()
+        return get_db().execute("SELECT id,name,pet_type FROM dogs WHERE archived=0 AND user_id=? ORDER BY name", (g.user["id"],)).fetchall()
 
     # ---- pages ---------------------------------------------------------------
     @bp.get("/ai/assistant")

@@ -1,100 +1,79 @@
-{% extends "base.html" %}{% block body %}
-<section class="page-header">
-  <div>
-    <span class="eyebrow">Appointments</span>
-    <h1>Book an appointment</h1>
-  </div>
-</section>
-<div class="consult-layout">
-  {% if not dogs %}
-    <p>Add a pet first on <a href="{{ url_for('dogs') }}">My pets</a>.</p>
-  {% else %}
-  <form method="post" class="card narrow consult-form" id="consult-form">
-
-    <!-- ── Appointment type selector ── -->
-    <label style="margin-bottom:4px;">Appointment type
-      <select name="appointment_type" id="appt-type">
-        <option value="vet">🩺 Doctor / Vet</option>
-        <option value="carer">🐾 Pet Carer</option>
-      </select>
-    </label>
-
-    <!-- ── Shared: pet + date + time ── -->
-    <label>Pet
-      <select name="dog_id">{% for d in dogs %}<option value="{{ d['id'] }}">{{ d['name'] }}</option>{% endfor %}</select>
-    </label>
-    <label>Day<input type="date" name="day" min="{{ today }}" value="{{ today }}" required></label>
-    <label>Time<select name="slot">{% for s in slots %}<option>{{ s }}</option>{% endfor %}</select></label>
-
-    <!-- ── Doctor section ── -->
-    <div id="section-vet">
-      <label>Vet / Doctor
-        <select name="vet">{% for v in vets %}<option>{{ v }}</option>{% endfor %}</select>
-      </label>
-      <fieldset>
-        <legend>What is your pet facing?</legend>
-        {% for s in symptoms %}<label class="check"><input type="checkbox" name="symptoms" value="{{ s }}"> {{ s }}</label>{% endfor %}
-      </fieldset>
-    </div>
-
-    <!-- ── Pet Carer section ── -->
-    <div id="section-carer" hidden>
-      <label>Pet carer
-        <select name="carer">{% for c in carers %}<option>{{ c }}</option>{% endfor %}</select>
-      </label>
-      <fieldset>
-        <legend>Service needed</legend>
-        {% for svc in services %}<label class="check"><input type="checkbox" name="services" value="{{ svc }}"> {{ svc }}</label>{% endfor %}
-      </fieldset>
-    </div>
-
-    <button class="btn" id="book-btn">Book appointment</button>
-    <p class="muted">Online advice cannot replace an in-person exam. In an emergency, go to a clinic now.</p>
-  </form>
-  {% endif %}
-
-  <div class="card consult-visual" style="background-image:url('https://images.unsplash.com/photo-1583511655857-d19b40a7a54e?auto=format&fit=crop&w=1000&q=80');">
-    <div class="visual-overlay">
-      <span class="tag green">Live support</span>
-      <h3>Friendly care, right when you need it.</h3>
-      <p>Fast, reassuring advice from licensed vets and trusted pet carers for the pets you love.</p>
-    </div>
-  </div>
-</div>
-
-<h2>Your appointments</h2>
-{% for a in appts %}
-<div class="card appointment-card">
-  <div class="appointment-meta">
-    {% if a['appointment_type'] == 'carer' %}
-      <span class="tag" style="background:#e8f4ff;color:#0d47a1;border:1px solid #90caf9;">🐾 Pet Carer</span>
-    {% else %}
-      <span class="tag green">🩺 Doctor</span>
-    {% endif %}
-    <strong>{{ a['day'] }} at {{ a['slot'] }}</strong>
-  </div>
-  <p><b>{{ a['vet'] }}</b> for <b>{{ a['dog'] }}</b></p>
-  <span class="muted">{{ a['symptoms'] }}</span>
-</div>
-{% else %}<p class="muted">No appointments yet.</p>
-{% endfor %}
-
-<script>
-(function () {
-  var typeSelect = document.getElementById('appt-type');
-  var secVet    = document.getElementById('section-vet');
-  var secCarer  = document.getElementById('section-carer');
-  var bookBtn   = document.getElementById('book-btn');
-
-  function toggle() {
-    var isCarer = typeSelect.value === 'carer';
-    secVet.hidden   = isCarer;
-    secCarer.hidden = !isCarer;
-    bookBtn.textContent = isCarer ? 'Book pet carer' : 'Book consultation';
-  }
-
-  typeSelect.addEventListener('change', toggle);
-  toggle(); // set correct state on load
-})();
-</script>
-{% endblock %}
+{% extends 'base.html' %}{% block body %}
+{% set owner=g.user.role=='owner' %}{% set hospital=g.user.role=='hospital' %}
+<span class="eyebrow">{{ g.user.name }} &middot; {{ g.user.role }}</span>
+<h1>{{ 'Medical assistance & pet services' if owner else 'Hospital dashboard' if hospital else 'Professional dashboard' }}</h1>
+<div class="care-grid">
+<section class="card"><h2>Requests &middot; {{ queue|length }}</h2>
+{% for status,group in queue|groupby('status') %}<a class="tag" href="?status={{ status }}#inbox">{{ status }} {{ group|length }}</a> {% endfor %}
+{% if hospital %}<p>{{ slots|selectattr("ticket")|selectattr("start","ge",now)|list|length }} upcoming appointments &middot; {{ queue|selectattr("kind","eq","resource")|list|length }} coordination requests &middot; {{ queue|selectattr("kind","eq","medical")|list|length }} medical requests</p><p>{{ directory|length }} linked pets &middot; {{ directory|map(attribute='user_id')|unique|list|length }} owners &middot; {{ directory|selectattr('registered')|selectattr('registered','ge',today)|list|length }} new today</p>
+{% for k,group in queue|groupby('category') %}<a href="?filter={{ k|urlencode }}#inbox">{{ k }} ({{ group|length }})</a> {% endfor %}
+<p>{{ queue|selectattr('category','eq','Emergency')|rejectattr('status','in',['completed','declined','cancelled','closed'])|list|length }} active emergencies</p>
+{% elif not owner %}{% set rated=queue|selectattr('rating')|list %}
+<p>Estimated earnings from confirmed work &middot; INR {{ queue|selectattr('assigned','eq',g.user.id)|sum(attribute='price') }}</p>
+<p>{{ ((rated|sum(attribute='rating'))/(rated|length))|round(1) if rated else 'No ratings yet' }}</p>
+{% for r in rated[:5] %}<p>{{ r.rating }}/5 &middot; {{ r.review }}</p>{% endfor %}{% endif %}
+{% include 'alerts.html' %}</section>
+{% if owner or hospital %}<section class="card">
+<h2>{{ 'New request' if owner else 'Hospital resource request' }}</h2>
+{% if owner %}<p class="medical-note">For immediate care, call emergency veterinary services directly. A request does not guarantee assistance.</p>{% endif %}
+<form method="get"><label>Category<select name="category" onchange="this.form.submit()">
+{% set selected=request.args.get('category','General' if owner else 'Blood availability') %}
+{% for a in categories if (a.kind=='resource')==hospital %}<option {{ 'selected' if selected==a.name }}>{{ a.name }}</option>{% endfor %}</select></label><noscript><button>Change category</button></noscript></form>
+{% set service=selected in categories|selectattr('kind','eq','service')|map(attribute='name')|list %}
+<form method="post" enctype="multipart/form-data" action="/new">{% include 'token.html' %}<input type="hidden" name="category" value="{{ selected }}">
+{% if owner %}
+<label>Pet<select required name="pet">{% for d in dogs %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></label>
+{% if not dogs %}<a href="/dogs">Register a pet first</a>{% endif %}
+{% if selected=='Emergency' %}<label>Emergency callback number<input name="contact" required></label>{% endif %}
+{% if selected=='Blood' %}<p>Species, group, urgency, clinic and locality appear on the donation board. Veterinary testing is required.</p><label>Blood group<input required name="blood" placeholder="Cat A, B, AB or dog DEA 1.1 positive / negative"></label><label>Clinic<input name="clinic"></label>{% endif %}
+{% if selected=='Medicine' %}<label>Medicine<input required name="medicine"></label>{% endif %}
+{% if selected in ['Medicine','Blood'] %}<label>Quantity<input name="quantity" {{ 'required' if selected=='Medicine' }}></label>{% endif %}
+{% if service %}<label>Professional<select name="target"><option value="">All nearby matches</option>{% for l in listings if l.category==selected %}<option value="{{ l.account }}">{{ l.name }} &middot; {{ l.area }} &middot; INR {{ l.price }}</option>{% endfor %}</select></label>{% endif %}
+{% if selected=='Breeding' %}<p>Record health and vaccination status on the pet profile. Matching provides no medical approval.</p><label>Veterinary clearance details<input name="clearance" required></label><label><input type="checkbox" required name="welfare">Age, breed, welfare and professional qualifications reviewed</label>{% endif %}
+{% if not service and selected not in ['Blood','Medicine','Emergency'] %}
+<label>Hospital<select name="target"><option value="">Nearby hospitals</option>{% for h in clinics %}<option value="{{ h.id }}">{{ h.name }}</option>{% endfor %}</select></label>
+<details><summary>View clinicians and open slots</summary>{% for h in clinics %}<h3>{{ h.name }}</h3>{{ h.phone }} {{ h.address }} {{ h.hours }} {{ h.description }}
+{% for v in visits if v.hospital==h.id %}<p>{{ v.name }} &middot; {{ v.specialty }} &middot; {{ v.start or "Ask hospital for times" }}</p>{% endfor %}{% else %}No hospitals associated yet.{% endfor %}</details>{% endif %}
+<label>Preferred local time<input type="datetime-local" name="start" {{ 'required' if service }}></label>
+<details><summary>Change location (defaults to pet or profile)</summary>{% include 'location.html' %}</details>
+<label>Prescription or supporting image<input type="file" name="attachment" accept="image/jpeg,image/png,image/webp" {{ 'required' if selected=='Medicine' }}></label>
+{% endif %}
+<label>Urgency<select name="urgency"><option>Routine</option><option>Urgent</option></select></label>
+<label>Details shared with recipients<textarea required name="details"></textarea></label>
+<button class="btn">Submit {{ selected }} request</button></form></section>{% endif %}</div>
+<h2 id="inbox">Request inbox <a class="tag" href="/care#inbox">Show all</a></h2>
+{% for r in queue if (not request.args.status or request.args.status==r.status) and (not request.args.filter or request.args.filter==r.category) %}
+<div class="card {{ 'priority' if r.category=='Emergency' }}"><b>#{{ r.id }} {{ r.category }} {{ r.pet or '' }}</b> &middot; {{ r.status }} &middot; {{ r.start or r.preferred or r.created }}
+{% if r.status not in ['closed','declined'] or r.author==g.user.id %}<a href="/case/{{ r.id }}">View details</a>{% endif %}</div>
+{% else %}<p>No matching requests.</p>{% endfor %}
+{% if owner %}
+<h2>Appointments</h2>{% for a in appts %}<p>{{ a.day }} {{ a.slot }} &middot; {{ a.vet }} &middot; {{ a.dog }} &middot; {{ a.symptoms }}</p>{% else %}No appointments yet.{% endfor %}
+<h2>Professional directory</h2><div class="care-grid">{% for l in listings %}<section class="card">
+{% for k in ['photo','portfolio'] if l[k] %}<img src="/image/{{ k }}/{{ l.account }}" width="90" alt="{{ k }}">{% endfor %}
+<h3>{{ l.name }} &middot; {{ l.category }}</h3>{{ l.area }} &middot; {{ l.score or 'Unrated' }}
+<p>{{ l.bio }} {{ l.credentials }} {{ l.hours }}</p>{{ l.description }} &middot; {{ l.species }} &middot; INR {{ l.price }} / {{ l.minutes }} min
+<a href="?category={{ l.category|urlencode }}">Request this category</a></section>{% endfor %}</div>
+{% elif hospital %}
+<h2>Nearby pet registry</h2><p>Automatic association does not establish a clinical relationship. Donor leads require veterinary assessment and crossmatching.</p>
+<form class="card" method="get"><div class="care-grid">{% for k in ['name','breed','pet_type','age','blood','area'] %}<label>{{ k|replace('_',' ')|title }}<input name="{{ k }}" value="{{ request.args.get(k,'') }}"></label>{% endfor %}</div>
+<label><input type="checkbox" name="donors" {{ 'checked' if request.args.donors }}>Available potential donors only</label><button class="btn">Search registry</button></form>
+{% for p in filtered %}<p><a href="/pet/{{ p.id }}">{{ p.name }}</a> &middot; {{ p.pet_type }} {{ p.breed }} {{ p.age }} yr {{ p.area or '' }} {{ p.blood or '' }} &middot; {{ 'Clinical patient' if p.patient else 'Nearby' }}</p>{% endfor %}
+<h2 id="stock">Blood availability</h2>
+<p>Hospital reports can change. Call to confirm availability and arrange veterinary testing.</p>
+<details><summary>Update our report</summary><form class="card" method="post" action="/stock">{% include 'token.html' %}
+<label>Species<input name="species" required></label><label>Blood group<input name="blood" required></label>
+<label>Availability and quantity<input name="availability" required></label><button class="btn">Publish to hospitals</button></form></details>
+{% for b in stock %}<p>{{ b.name }} &middot; {{ b.phone }} &middot; {{ b.species }} {{ b.blood }} &middot; {{ b.availability }} &middot; {{ b.reported }} UTC</p>{% endfor %}
+<h2>Veterinarians & appointments</h2>
+<form class="card" method="post" action="/staff">{% include 'token.html' %}{% for k in ['name','specialty','hours'] %}<label>{{ k|title }}<input required name="{{ k }}"></label>{% endfor %}<button class="btn">Add veterinarian</button></form>
+{% for v in doctors %}<section class="card"><h3>{{ v.name }} &middot; {{ v.specialty }} &middot; {{ v.hours }}</h3>
+<details><summary>Edit veterinarian</summary><form method="post" action="/staff">{% include 'token.html' %}<input type="hidden" name="doctor" value="{{ v.id }}">{% for k in ['name','specialty','hours'] %}<label>{{ k|title }}<input required name="{{ k }}" value="{{ v[k] }}"></label>{% endfor %}<button class="btn">Update</button></form></details>
+<form action="/staff" method="post">{% include 'token.html' %}<input type="hidden" name="doctor" value="{{ v.id }}"><button class="btn alt">{{ 'Deactivate' if v.active else 'Activate' }}</button></form>
+{% if v.active %}<form method="post" action="/staff">{% include 'token.html' %}<input type="hidden" name="doctor" value="{{ v.id }}"><input type="datetime-local" required name="start"><button class="btn">Add slot</button></form>{% endif %}</section>{% endfor %}
+{% for s in slots %}<p>{{ s.name }} {{ s.start }} &middot; {{ 'Booked #'+s.ticket|string if s.ticket else 'Open' }}</p>{% endfor %}
+{% else %}
+<h2>Work calendar</h2><form class="card" method="post" action="/availability">{% include 'token.html' %}
+<label>Toggle a day off<input type="date" name="day" min="{{ today }}" required></label><button class="btn">Update availability</button>
+<p>Unavailable dates {% for d in unavailable %}{{ d.day }} {% else %}None{% endfor %}</p></form>{% for j in queue|selectattr('start')|sort(attribute='start') if j.assigned==g.user.id %}<p>{{ j.start }} &middot; {{ j.category }} {{ j.status }}</p>{% endfor %}
+<h2>Services</h2><div class="care-grid">{% for l in listings %}{% include 'listing.html' %}{% endfor %}{% set l=none %}{% include 'listing.html' %}</div>
+{% endif %}{% endblock %}

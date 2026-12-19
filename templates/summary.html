@@ -1,0 +1,8 @@
+<section class="card">
+<h2>Care network</h2>
+<p>{{ links|map(attribute='id')|unique|list|length }} hospitals &middot; {{ counts.medical }} active medical requests ({{ counts.urgent }} emergencies) &middot; {{ counts.jobs }} service requests</p>
+<div class="row" style="flex-wrap:wrap">{% for k,l in [('Emergency','Medical emergency'),('Blood','Request blood'),('Medicine','Request medicine'),('General','Book consultation'),('Caring','Find pet services')] %}<a class="btn {{ 'alt' if not loop.first }}" href="/care?category={{ k }}">{{ l }}</a>{% endfor %}<a class="btn alt" href="/dogs">Add pet</a></div>
+<p>Automatic links share basic pet identity. Manage records and phone access under My pets.</p><p><a href="/care">Track all requests and responses</a></p>
+{% for d in dogs %}<p><a href="/pet/{{ d.id }}">{{ d.name }}</a> &middot; {{ 'Vaccination due '+d.due if d.due else '' }}
+{% for h in links if h.pet_id==d.id %}{{ h.name }} ({{ h.km|round(1) }} km) {{ h.phone }} {% else %}No nearby hospital linked. Check your profile coordinates.{% endfor %}</p>{% endfor %}
+{% include 'alerts.html' %}</section>

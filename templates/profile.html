@@ -1,0 +1,20 @@
+{% extends 'base.html' %}{% block body %}
+<h1>{{ item.name }}</h1><p>{{ item.email }} &middot; {{ item.role }} &middot; {{ item.state }} &middot; {{ "Identity reviewed" if item.verified else "Identity not yet reviewed" }}</p>
+{% if item.role!='admin' %}
+<form class="card narrow" method="post" enctype="multipart/form-data">
+{% include 'token.html' %}
+<label>Name<input required name="name" value="{{ item.name }}"></label>
+<label>Phone<input name="phone" value="{{ item.phone or '' }}"></label>
+{% include 'location.html' %}
+{% if item.role!='owner' %}
+<p>Provide coordinates, phone, credentials and evidence for approval. Changing name, credentials, hospital coordinates or hospital radius requires a new review.</p>
+{% for k,l in [('address','Business address'),('credentials','Licence or qualifications, certifications and years of experience'),('description','About, services and specialties'),('hours','Operating hours and availability'),('radius','Coverage in km (blank uses platform default)')] %}
+<label>{{ l }}<input name="{{ k }}" value="{{ item[k]|int if k=='radius' and item[k] else item[k] or '' }}"></label>{% endfor %}
+{% if item.role=='hospital' %}<label><input type="checkbox" name="emergency" {{ 'checked' if item.emergency }}>Accept emergencies</label>{% endif %}
+{% for k,l in [('photo','Profile photo'),('portfolio','Portfolio or facility photo'),('proof','Private verification document')] %}
+<label>{{ l }} (JPEG, PNG or WebP)<input type="file" name="{{ k }}"></label>{% if item[k] %}<a href="/image/{{ k }}/{{ item.id }}">View saved image</a>{% endif %}{% endfor %}
+{% endif %}<button class="btn">Save profile</button></form>{% endif %}
+<form class="card narrow" method="post">{% include 'token.html' %}<h2>Change password</h2>
+<label>Current password<input required type="password" name="current"></label>
+<label>New password<input required type="password" name="password" minlength="10"></label>
+<button class="btn">Change and sign out</button></form>{% endblock %}

@@ -1,0 +1,4 @@
+<fieldset class="loc"><legend>Location</legend>
+<label>Locality (public area only)<input name="area" value="{{ item.area or '' if item else '' }}"></label>
+{% for k in ['lat','lon'] %}<label>{{ 'Latitude' if k=='lat' else 'Longitude' }}<input name="{{ k }}" type="number" step="any" value="{{ item[k] if item and item[k] is defined and item[k]!=none else '' }}"></label>{% endfor %}
+<button class="btn alt locate" type="button">Use my location</button><small role="status"></small></fieldset>

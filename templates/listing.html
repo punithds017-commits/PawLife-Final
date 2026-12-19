@@ -1,0 +1,6 @@
+<form method="post" action="/listing" class="card">{% include 'token.html' %}
+<select name="category">{% for a in categories if a.kind=='service' %}<option {{ 'selected' if l and l.category==a.name }}>{{ a.name }}</option>{% endfor %}</select>
+{% for k,t in [('description','Service details and availability'),('species','Species separated by commas'),('price','Price (INR)'),('minutes','Duration (minutes)')] %}
+<label>{{ t }}<input required name="{{ k }}" value="{{ l[k] if l else '' }}"></label>{% endfor %}
+<label><input type="checkbox" name="enabled" {{ 'checked' if not l or l.enabled }}>Accept requests</label>
+<button class="btn">Save listing for this category</button></form>

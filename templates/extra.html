@@ -1,0 +1,7 @@
+<label>Pet photo<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+{% for key,label in [('gender','Gender'),('born','Date of birth'),('history','Medical history'),('conditions','Conditions'),('allergies','Allergies'),('vaccines','Vaccination records'),('due','Next vaccination')] %}
+<label>{{ label }}<input type="{{ 'date' if key in ['born','due'] else 'text' }}" name="{{ key }}" value="{{ item[key] or '' }}"></label>{% endfor %}
+<p>Leave coordinates blank to follow your profile location. Nearby approved hospitals see basic ID and locality.</p>
+{% include 'location.html' %}
+{% for key,label in [('sharing','Share medical history and allow clinical updates at associated hospitals'),('contact','Share my phone with associated hospitals'),('available','Available for donor enquiries. Share blood group and donation activity with associated hospitals')] %}
+<label><input type="checkbox" name="{{ key }}" {{ 'checked' if item[key] }}>{{ label }}</label>{% endfor %}

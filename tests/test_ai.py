@@ -33,13 +33,16 @@ def client(tmp_path, monkeypatch):
 
 
 def login(client, email):
-    client.post("/register", data={"name": email, "email": email, "password": "pw"})
+    client.get("/register")
+    with client.session_transaction() as sess: token = sess["csrf"]
+    client.post("/register", data={"csrf":token,"name": email, "email": email, "password": "test-only-password"})
     html = client.get("/ai/assistant").get_data(as_text=True)
     return re.search(r'name="csrf-token" content="([^"]+)"', html).group(1)
 
 
 def add_pet(client, name="Rex"):
-    client.post("/dogs", data={"pet_type": "Dog", "name": name, "breed": "Lab", "age": "3", "weight": "20", "blood": "Unknown"})
+    with client.session_transaction() as sess: token = sess["csrf"]
+    client.post("/dogs", data={"csrf":token,"pet_type": "Dog", "name": name, "breed": "Lab", "age": "3", "weight": "20", "blood": "Unknown"})
 
 
 # ==========================================================================
@@ -379,7 +382,7 @@ def test_image_flow_remote_model(client, monkeypatch):
 
 def test_oversize_upload_413(client, monkeypatch):
     tok = login(client, "a@x.com")
-    client.application.config["MAX_CONTENT_LENGTH"] = 1000
+    monkeypatch.setitem(client.application.config,"MAX_CONTENT_LENGTH",1000)
     assert post_image(client, tok, make_img(size=(800, 800))).status_code == 413
 
 def test_existing_pages_still_render(client):

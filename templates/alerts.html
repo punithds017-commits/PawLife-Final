@@ -1,0 +1,1 @@
+{% if alerts %}<h3>Recent updates</h3>{% for a in alerts %}<p><a href="{{ '/requests' if a.message.startswith('Donation enquiry') else '/care#inbox' }}">#{{ a.ticket }} {{ a.message }}</a> &middot; {{ a.created }} UTC</p>{% endfor %}{% endif %}

@@ -1,0 +1,46 @@
+{% extends 'base.html' %}{% block body %}
+<a href="/care">All requests</a><h1>#{{ c.id }} &middot; {{ c.category }}</h1>
+{% if c.category=='Emergency' %}<p class="medical-note">Call veterinary emergency services immediately for urgent care. Submission alone does not arrange treatment.</p>{% endif %}
+<section class="card">
+<span class="tag">{{ c.status }}</span> {{ c.urgency }} &middot; {{ c.created }} UTC
+<h2>{{ c.pet_name or 'Hospital network' }} {{ c.pet_type or '' }} {{ c.breed or '' }} {{ c.age if c.age!=none else '' }}</h2>
+<p>{{ c.details }}</p><p>{{ c.area or '' }} {{ c.contact or '' }} {{ c.preferred or '' }}</p>
+{% if c.category=="Blood" and own %}<a href="/requests">Review donor offers and confirm a verified donation</a>{% endif %}
+{% if c.attachment %}<a href="/image/case/{{ c.id }}">Supporting image</a>{% endif %}
+{% if c.provider %}<h3>Assigned to {{ c.provider }} &middot; {{ c.phone }}</h3>{% elif c.kind=='medical' %}<p>No hospital has confirmed assistance.</p>{% endif %}
+{% if own and c.parent %}<a href="/case/{{ c.parent }}">Original case</a>{% endif %}
+{% for p in people %}<p><b>{{ p.name }}</b> {{ p.phone if c.kind!="service" or p.status=="confirmed" else "" }} &middot; {{ p.status }} {{ p.start or '' }} {% if p.price!=none %}INR {{ p.price }} for {{ p.minutes }} minutes{% endif %}</p>
+{% if own and p.status=='offered' and c.status=='pending' %}<p>{{ p.description }} {{ p.credentials }} {{ p.hours }}</p><form method="post">{% include 'token.html' %}<input type="hidden" name="provider" value="{{ p.recipient }}"><button class="btn" name="action" value="choose">Confirm {{ p.name }}</button></form>{% endif %}
+{% else %}<strong>No providers received this request. Contact a provider directly.</strong>{% endfor %}</section>
+{% if own and c.status in ['pending','declined'] and c.kind!='service' %}<form method="post">{% include 'token.html' %}<button class="btn alt" name="action" value="reroute">Check for additional hospitals</button></form>{% endif %}
+{% if c.status not in ['cancelled','declined','completed'] %}
+<form class="card" method="post">{% include 'token.html' %}
+<label>{{ 'Availability, estimate, collection, prescription query or referral' if c.category=='Medicine' else 'Reply, rejection reason or completion details' }}<textarea name="note"></textarea></label>
+{% if not own and c.category=="Medicine" %}
+<label>Response<select name="reply"><option value="">General update</option><option>Available</option><option>Unavailable</option><option>Prescription clarification</option><option>Referral</option></select></label>
+<label>Estimated INR<input type="number" min="0" name="estimate"></label>{% endif %}
+<button class="btn alt" name="action" value="message">Send update</button>
+{% if own %}
+{% if c.status in ['pending','accepted'] %}<button class="btn alt" name="action" value="cancel">Cancel request</button>{% endif %}
+{% if c.status=='performed' or c.kind=='resource' %}<button class="btn" name="action" value="complete">Confirm completion</button>{% endif %}
+{% elif c.status=='pending' %}
+<button class="btn alt" name="action" value="decline">Decline with reason</button>
+{% if c.kind=='medical' %}<button class="btn" name="action" value="accept">Accept as primary hospital</button>
+{% elif c.kind=='service' %}<button class="btn" name="action" value="accept">Accept requested time at listed price</button><label>Proposed time<input type="datetime-local" name="start" value="{{ c.preferred }}"></label><label>Quote in INR<input type="number" min="0" name="price"></label><button class="btn" name="action" value="offer">Offer service</button>{% endif %}
+{% elif primary and c.status!='performed' %}
+{% if c.status!='ongoing' %}<button class="btn" name="action" value="start">Start work</button>{% endif %}
+{% if c.category=='Medicine' %}<p>Completion requires a prescription image and veterinary authorization.</p><select name="doctor">{% for v in doctors %}<option value="{{ v.id }}">{{ v.name }}</option>{% endfor %}</select><label><input type="checkbox" name="authorized">The selected veterinarian approved this prescription</label>{% endif %}
+{% if c.kind!='service' or c.status=='ongoing' %}<button class="btn" name="action" value="finish">Finish with details</button>{% endif %}
+{% endif %}</form>
+{% if primary and c.status=='accepted' %}
+{% for s in slots %}<form method="post">{% include 'token.html' %}<input type="hidden" name="doctor" value="{{ s.doctor }}"><input type="hidden" name="start" value="{{ s.start }}"><button class="btn" name="action" value="schedule">Book {{ s.name }} &middot; {{ s.start }}</button></form>{% endfor %}{% endif %}
+{% if primary and c.kind=='medical' %}
+{% for o in offers if o.status=='offered' %}
+<form method="post" action="/invite/{{ o.id }}">{% include 'token.html' %}
+{{ o.name }} &middot; {{ o.pet_type }} &middot; {{ o.blood }} <button class="btn alt">Invite donor to call</button></form>
+<form class="card" method="post" action="/screen/{{ o.id }}">{% include 'token.html' %}Potential donor #{{ o.dog_id }} {% if o.verified_by %}Verification recorded{% else %}<label><input required type="checkbox" name="checked">Veterinarian confirmed donor eligibility and compatibility after testing</label><button class="btn">Record verification</button>{% endif %}</form>{% endfor %}
+<form class="card" action="/new" method="post">{% include 'token.html' %}<h3>Coordinate with other hospitals</h3><input type="hidden" name="parent" value="{{ c.id }}"><select name="category">{% for r in resources %}<option>{{ r.name }}</option>{% endfor %}</select><label>Resource needs without patient identifiers<textarea name="details" required></textarea></label><label><input type="checkbox" name="validated" required>Requirement validated</label><button class="btn">Request help</button></form>{% endif %}
+{% elif own and c.kind=='service' and c.status=='completed' and not c.rating %}
+<form class="card" method="post">{% include 'token.html' %}<label>Rating out of five<input type="number" min="1" max="5" name="rating" required></label><label>Review<input name="note" required></label><button class="btn" name="action" value="review">Submit review</button></form>{% endif %}
+<h2>Timeline</h2>{% for e in events %}<p>{{ e.created }} UTC &middot; {{ e.name }} &middot; {{ e.message }}</p>{% endfor %}
+{% endblock %}

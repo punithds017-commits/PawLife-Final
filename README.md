@@ -1,6 +1,6 @@
 # PawLife
 
-Pet blood-donor requests, online vet consultation booking and a pet shop, in one Flask app (SQLite database, no extra services). Profiles support common companion and farm species, plus custom species names.
+PawLife connects owners, veterinary hospitals and independent professionals in one Flask and SQLite application.
 
 ## Install and run
 1. Install Python 3.9 or newer.
@@ -15,14 +15,25 @@ Pet blood-donor requests, online vet consultation booking and a pet shop, in one
 
 The database (pawlife.db) and sample products are created on first run.
 
-## How to try it
-1. Create an account and add a pet. Use the veterinarian-recorded blood type; cats and dogs have suggested type labels, while other species use a vet-entered label.
-2. Mark a pet as cleared by a veterinarian before it can appear as a potential donor.
-3. Post a species-specific blood request, then log in as a second user with a matching cleared pet and click "Offer to donate".
-4. As the requester, click "Confirm donation": the donor earns 50 paw points and the pet's last donation date updates.
-5. Book a consultation, add products to the cart, and redeem paw points at checkout (up to 20% off).
+## First launch and migration
 
-Blood-request matches only compare the same species and exact recorded blood-type label; they are preliminary leads, not proof of compatibility. Blood groups and donor screening vary by species. A veterinarian must assess donor fitness and perform the appropriate blood typing and compatibility tests before any transfusion. For species without a suggested type list, use the label provided by the treating veterinarian.
+Stop any older server and back up the database before deploying. The first import of app.py applies additive changes and refreshes the derived hospital registry. Existing accounts stay owners. Existing pets retain their IDs. Old open donations appear in Care with an option to check for hospitals. Older registration dates stay unknown. Tests use disposable databases.
+
+Set SECRET_KEY to a private random value shared by all workers. The development fallback changes on restart. Set HTTPS_ONLY=1 behind HTTPS. PAWLIFE_DB optionally selects another SQLite file. HOSPITAL_RADIUS_KM defaults to 10. All booking times use server local time. Event times are UTC.
+
+Create a platform administrator from the project directory using an unused email. The command prompts for a password.
+
+    python -m flask --app app create-admin admin@example.org
+
+1. Register as a hospital or professional. Complete My profile with contact details, coordinates, qualifications and a verification image. Use JPEG, PNG or WebP for all uploads. Hospital emergency coverage requires opting in.
+2. Sign in as administrator in a different browser profile. Review each applicant's evidence independently before approving. Approval invalidates old sessions. Sign in again as the provider. Register clinicians and slots, or create professional listings with comma-separated species and set unavailable days.
+3. Register as an owner, enter coordinates manually or grant browser location access, and add a pet. A pet with no coordinates follows the owner. Locality alone does not determine distance. The dashboard lists verified nearby hospitals. Owners opt in separately to medical records, contact sharing and donor availability. Registry links alone do not establish patient status.
+4. Open Care & services. Choose a category and submit details. Medical and professional requests use the current request location, then pet, then owner. Independent resource requests go to other approved hospitals. Recipients see request details and attachments, so include only details intended for them. Check the timeline for responses. For emergencies contact veterinary emergency services directly.
+5. For blood requests the donation board also shows species, blood type, urgency, locality and clinic. Potential donors need availability and owner-reported clearance. A primary hospital records veterinary eligibility and compatibility review before the requester confirms donation. Confirmation awards 50 Paw Points once. A species and blood label match cannot establish compatibility.
+6. For professional work, choose a provider or broadcast. Confirm an offer after reviewing its time and quote. After the professional finishes, confirm completion and optionally review. Estimates do not represent collected payments.
+7. Checkout records cash-on-delivery orders and supports redeeming points. Prescription requests go through the hospital workflow. PawLife does not process payments or dispatch orders.
+
+See IMPLEMENTATION_PLAN.md for scope and outstanding rollout work.
 
 ## AI features
 
@@ -58,10 +69,10 @@ The dashboard shows an "AI tools for your pet" card with direct links for each s
 ```
 python -m pytest tests -q
 ```
-60 tests covering safety rules, BM25 retrieval, offline chat, ONNX inference, image quality gates, auth/CSRF, rate limiting, ownership isolation, and UI integration.
+Tests cover safety rules, BM25 retrieval, offline chat, ONNX inference, image quality gates, auth/CSRF, rate limiting, ownership isolation, and UI integration.
 
 ## Files
-- `app.py`: routes, database, eligibility and matching rules
+- `app.py` handles accounts, pets, donations and shopping. `network.py` contains migrations, hospital association, care requests and booking workflows.
 - `templates/`: pages (Jinja2) — `static/style.css`: styles, `static/css/ai.css`: AI page styles
 - `ai_routes.py`: AI pages, APIs, per-user history — `config.py`: settings from environment
 - `ai/`: safety rules, BM25 knowledge retrieval, prompts, knowledge base (88 entries)
@@ -70,7 +81,7 @@ python -m pytest tests -q
 - `models/`: ONNX model + metadata (smoke-test included; replace with trained model)
 - `training/`: dataset prep, MobileNetV2 training, ONNX export, README
 - `inference_service/`: optional separate TensorFlow microservice (not needed when using local ONNX)
-- `tests/test_ai.py`: 60 tests
+- `tests/test_ai.py`: AI regression tests
 
 ## Safety design
 - Emergency wording and medication/dose requests are handled by deterministic rules before any model is called.
@@ -83,6 +94,4 @@ python -m pytest tests -q
 ## Before going live
 - Have a vet review `ai/knowledge_base.json` and fill in `source`, `reviewed_on` and `reviewer` fields.
 - Replace the smoke-test ONNX model with a trained one (see `training/README.md`) and tune `IMAGE_MIN_SCORE` on the validation set.
-- Checkout is a demo with no real payment. Add: a payment gateway (Razorpay or Stripe), real video calls (WebRTC or a video API), email or push notifications for matched donors, vet and clinic verification, an admin panel, and PostgreSQL.
-- Check local rules on telemedicine and selling prescription medicines.
-- Set `SECRET_KEY` as an environment variable and add Flask-WTF CSRF protection for all non-AI forms.
+- Arrange independent provider verification, review local telemedicine and prescription requirements, configure backups and retention, and test HTTPS deployment before admitting real users.

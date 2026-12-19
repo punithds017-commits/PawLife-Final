@@ -15,13 +15,15 @@
     <nav class="side-nav">
       {% if g.user %}
         <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint == 'dashboard' else '' }}"><span>🏠</span> Dashboard</a>
+        <a href="/profile">My profile</a>{% if g.user.role=="owner" %}
         <a href="{{ url_for('blood_requests') }}" class="{{ 'active' if request.endpoint == 'blood_requests' else '' }}"><span>💝</span> Donate</a>
         <a href="{{ url_for('dogs') }}" class="{{ 'active' if request.endpoint in ('dogs','edit_pet') else '' }}"><span>🐾</span> My pets</a>
-        <a href="{{ url_for('consult') }}" class="{{ 'active' if request.endpoint == 'consult' else '' }}"><span>🩺</span> Consult</a>
+        <a href="{{ url_for('consult') }}" class="{{ 'active' if request.endpoint == 'consult' else '' }}"><span>🩺</span> Care &amp; services</a>
         <a href="{{ url_for('ai.assistant') }}" class="{{ 'active' if request.endpoint == 'ai.assistant' else '' }}"><span>💬</span> AI assistant</a>
         <a href="{{ url_for('ai.image_screening') }}" class="{{ 'active' if request.endpoint == 'ai.image_screening' else '' }}"><span>📷</span> Image screening</a>
         <a href="{{ url_for('shop') }}" class="{{ 'active' if request.endpoint == 'shop' else '' }}"><span>🛍️</span> Shop</a>
         <a href="{{ url_for('cart') }}" class="{{ 'active' if request.endpoint == 'cart' else '' }}"><span>🛒</span> Cart ({{ cart_count }})</a>
+      {% endif %}
       {% else %}
         <a href="{{ url_for('home') }}"><span>🏠</span> Home</a>
         <a href="{{ url_for('blood_requests') }}"><span>💝</span> Donate</a>
@@ -30,7 +32,7 @@
       {% endif %}
     </nav>
     <div class="sidebar-footer">
-      {% if g.user %}<span class="pts">{{ g.user['points'] }} paw points</span><a href="{{ url_for('logout') }}">Log out</a>{% else %}<a href="{{ url_for('login') }}">Log in</a>{% endif %}
+      {% if g.user %}<span class="pts">{{ g.user['points'] }} paw points</span><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn alt">Log out</button></form>{% else %}<a href="{{ url_for('login') }}">Log in</a>{% endif %}
     </div>
   </aside>
 
@@ -85,4 +87,4 @@
     setTimeout(function() { t.classList.remove('toast-show'); }, 4000);
   });
 </script>
-</body></html>
+<script src="/static/network.js"></script></body></html>

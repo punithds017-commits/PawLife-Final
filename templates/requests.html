@@ -3,40 +3,11 @@
 <p class="medical-note">Matches are preliminary and species-specific. Blood groups may be complex, and an exact label does not prove compatibility. A veterinarian must assess donor health and perform crossmatching before transfusion.</p>
 {% for r, matches, resp in items %}<div class="card"><b>{{ r['pet_type'] or 'Dog' }} blood request: {{ r['blood'] }}</b>
 <span class="tag {{ 'red' if r['urgency']=='Urgent' }}">{{ r['urgency'] }}</span> <span class="tag">{{ r['status'] }}</span><br>
-{{ r['clinic'] }}, {{ r['city'] }}<br><span class="muted">{{ r['note'] }}</span>
-{% if r['status']=='open' and matches %}<form method="post" action="{{ url_for('offer', rid=r['id']) }}" class="row">
+{{ r['clinic'] }}, {{ r['city'] }}<br>{% if g.user and g.user.id==r.user_id %}<span class="muted">{{ r['note'] }}</span>{% endif %}
+{% if r['status']=='open' and matches %}<form method="post" action="{{ url_for('offer', rid=r['id']) }}" class="row"><input type="hidden" name="csrf" value="{{ csrf_token }}">
 <select name="dog_id">{% for d in matches %}<option value="{{ d['id'] }}">{{ d['name'] }}</option>{% endfor %}</select><button class="btn">Offer to donate</button></form>
 {% elif r['status']=='open' and g.user %}<p class="muted">No pet with recorded vet clearance and the same species and blood type is in your profiles.</p>{% endif %}
-{% for x in resp %}<div class="row">{{ x['dog'] }} offered ({{ x['status'] }})
-{% if g.user and r['user_id']==g.user['id'] and x['status']=='offered' %}<form method="post" action="{{ url_for('confirm', resp_id=x['id']) }}"><button class="btn alt">Confirm donation</button></form>{% endif %}</div>{% endfor %}
+{% for x in resp if g.user and g.user.id in [x.owner,r.user_id] %}<div class="row">{{ x['dog'] }} offered ({{ x['status'] }})
+{% if g.user and r['user_id']==g.user['id'] and x['status']=='offered' and x.verified_by and r.status=='open' %}<form method="post" action="{{ url_for('confirm', resp_id=x['id']) }}"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn alt">Confirm donation</button></form>{% endif %}</div>{% endfor %}
 </div>{% else %}<p class="muted">No requests yet.</p>{% endfor %}
-{% if g.user %}<h2>Post a request</h2>
-<form method="post" class="card narrow">
-<label>Species<input name="pet_type" list="request-pet-types" placeholder="e.g. Dog, Cat, Horse, Chicken" required></label>
-<datalist id="request-pet-types">{% for type in pet_types %}<option value="{{ type }}">{% endfor %}</datalist>
-<label>Blood type needed (use the veterinarian's recorded type)<input id="request-blood" name="blood" list="request-blood-types" required></label>
-<datalist id="request-blood-types"></datalist>
-<label>Urgency<select name="urgency"><option>Urgent</option><option>Planned</option></select></label>
-<label>City<input name="city" required></label><label>Clinic or hospital<input name="clinic" required></label>
-<label>Note<input name="note"></label><button class="btn">Post request</button></form>
-{% else %}<p><a href="{{ url_for('login') }}">Log in</a> to offer a donor or post a request.</p>{% endif %}
-<script>
-  const speciesInput = document.querySelector('input[name="pet_type"]');
-  if (speciesInput) {
-    const bloodList = document.getElementById('request-blood-types');
-    const bloodInput = document.getElementById('request-blood');
-    function updateBloodTypes() {
-      const species = speciesInput.value.trim().toLowerCase();
-      const types = species === 'dog' ? {{ canine_blood|tojson }}.filter(type => type !== 'Unknown') : species === 'cat' ? {{ feline_blood|tojson }}.filter(type => type !== 'Unknown') : [];
-      bloodList.replaceChildren(...types.map(type => {
-        const option = document.createElement('option');
-        option.value = type;
-        return option;
-      }));
-      bloodInput.placeholder = types.length ? 'Select or enter a listed type' : 'Enter the type recorded by your veterinarian';
-    }
-    speciesInput.addEventListener('input', updateBloodTypes);
-    updateBloodTypes();
-  }
-</script>
-{% endblock %}
+<a class="btn" href="/care?category=Blood">Request blood</a>{% endblock %}

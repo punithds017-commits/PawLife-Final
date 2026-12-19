@@ -20,7 +20,7 @@
       <span class="tag {{ 'green' if ok else 'red' }}">{{ 'Potential donor' if ok else 'Not cleared' }}</span>
     </div>
 
-    <div class="pet-stats-row">
+    <a href="/pet/{{ d.id }}">Digital ID &amp; records</a><div class="pet-stats-row">
       <span class="pet-stat"><strong>{{ d['breed'] }}</strong><small>Breed</small></span>
       <span class="pet-stat"><strong>{{ d['age'] }} yr</strong><small>Age</small></span>
       <span class="pet-stat"><strong>{{ d['weight'] }} kg</strong><small>Weight</small></span>
@@ -37,8 +37,8 @@
       <a class="btn" href="{{ url_for('ai.assistant') }}?pet={{ d['id'] }}" style="font-size:13px;padding:7px 12px;min-height:36px;">💬 Ask AI</a>
       <a class="btn alt" href="{{ url_for('ai.image_screening') }}?pet={{ d['id'] }}" style="font-size:13px;padding:7px 12px;min-height:36px;">📷 Check photo</a>
       <a class="btn alt" href="{{ url_for('edit_pet', pet_id=d['id']) }}" style="font-size:13px;padding:7px 12px;min-height:36px;background:linear-gradient(135deg,#e8f0fe,#f0f4ff);color:var(--ink);">✏ Edit</a>
-      <form method="post" action="{{ url_for('delete_pet', pet_id=d['id']) }}" onsubmit="return confirm('Remove {{ d['name'] }} from your account? This cannot be undone.');" style="display:inline">
-        <button class="btn alt" type="submit" style="font-size:13px;padding:7px 12px;min-height:36px;background:linear-gradient(135deg,#ffe5e1,#fff3f2);color:#9d2f29;">🗑 Remove</button>
+      <form method="post" action="{{ url_for('delete_pet', pet_id=d['id']) }}" onsubmit="return confirm('Archive this pet?');" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <button class="btn alt" type="submit" style="font-size:13px;padding:7px 12px;min-height:36px;background:linear-gradient(135deg,#ffe5e1,#fff3f2);color:#9d2f29;">🗑 Archive</button>
       </form>
     </div>
   </div>
@@ -49,7 +49,7 @@
 {% endif %}
 
 <h2 style="margin-top:28px;">{{ 'Edit' if edit_pet else 'Add' }} a pet</h2>
-<form method="post" action="{{ url_for('edit_pet', pet_id=edit_pet.id) if edit_pet else url_for('dogs') }}" class="card narrow">
+<form method="post" action="{{ url_for('edit_pet', pet_id=edit_pet.id) if edit_pet else url_for('dogs') }}" enctype="multipart/form-data" class="card narrow"><input type="hidden" name="csrf" value="{{ csrf_token }}">
   <label>Species<input name="pet_type" list="pet-types" placeholder="e.g. Dog, Cat, Horse" required value="{{ edit_pet.pet_type if edit_pet else '' }}"></label>
   <datalist id="pet-types">{% for type in pet_types %}<option value="{{ type }}">{% endfor %}</datalist>
   <label>Name<input name="name" required value="{{ edit_pet.name if edit_pet else '' }}"></label>
@@ -67,6 +67,7 @@
     <label class="check"><input type="checkbox" name="vet_cleared" {% if edit_pet and edit_pet.vet_cleared %}checked{% endif %}> Vet cleared to donate</label>
   </div>
   <p class="muted" style="font-size:12px">A profile or blood-type match is not medical clearance. A veterinarian must confirm donor fitness before any transfusion.</p>
+  {% set item = edit_pet or {} %}{% include "extra.html" %}
   <div style="display:flex;gap:10px;align-items:center">
     <button class="btn">{{ 'Save changes' if edit_pet else 'Add pet' }}</button>
     {% if edit_pet %}<a class="btn alt" href="{{ url_for('dogs') }}">Cancel</a>{% endif %}

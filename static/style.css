@@ -273,3 +273,11 @@ body.dark-mode .side-nav a.active{background:rgba(55,183,171,0.18) !important;co
   .conf-label{font-size:11px}
   .pet-grid{grid-template-columns:1fr}
 }
+.care-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:1rem;align-items:start}
+.content-area .priority{border-left:5px solid #ce3546}
+.content-area .card{overflow-wrap:anywhere;margin-bottom:1rem}
+.loc{border:1px solid #85afa8;border-radius:14px;min-width:0;padding:1rem}
+.content-area details{padding:12px 0}
+.content-area summary{cursor:pointer;font-weight:600}
+.content-area textarea{width:100%;min-height:6rem}
+.content-area input[type=checkbox]{width:auto}

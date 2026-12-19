@@ -1,0 +1,14 @@
+{% extends 'base.html' %}{% block body %}
+<section class="card"><span class="eyebrow">PawLife ID #{{ p.id }}</span>
+<h1>{{ p.name }}</h1>{% if p.photo %}<img width="180" src="/image/pet/{{ p.id }}" alt="Pet portrait">{% endif %}
+<p>{{ p.pet_type }} &middot; {{ p.breed }} &middot; {{ p.gender or '' }} &middot; {{ p.age }} yr &middot; {{ p.area or p.locality or '' }}</p>
+<p>Registered {{ p.registered or 'before migration' }}</p>
+{% if own or p.contact %}{{ p.owner }} {{ p.phone or '' }}{% endif %}
+{% if own or p.available or p.sharing %}<p>Blood group {{ p.blood }}. Last donation {{ p.last_donation or 'unknown' }}</p>{% endif %}
+{% for d in donations %}<p>Donation request #{{ d.request_id }} &middot; {{ d.status }}</p>{% endfor %}
+{% if own or p.sharing %}
+<h2>Health record</h2><p>{{ p.weight }} kg &middot; Born {{ p.born or 'unknown' }}</p>
+{% for k in ['history','conditions','allergies','vaccines','due'] %}<p>{{ k|title }} &middot; {{ p[k] or 'Unrecorded' }}</p>{% endfor %}
+{% for r in records %}<p>{{ r.created }} &middot; {{ r.name }} &middot; {{ r.notes }} {{ r.due or '' }}</p>{% endfor %}
+{% if not own %}<form method="post">{% include 'token.html' %}<label>Clinical or vaccination entry<input name="notes" required></label><label>Next vaccination<input type="date" name="due"></label><button class="btn">Record visit</button></form>{% endif %}
+{% endif %}</section>{% endblock %}

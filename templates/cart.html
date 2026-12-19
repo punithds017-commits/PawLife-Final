@@ -2,8 +2,8 @@
 <h1>Your cart</h1>
 {% for p, q in rows %}<div class="card row"><span>{{ p['name'] }} x {{ q }}</span><b>Rs {{ p['price'] * q }}</b></div>{% else %}<p class="muted">Your cart is empty.</p>{% endfor %}
 {% if rows %}<p><b>Total: Rs {{ total }}</b></p>
-{% if needs_rx and not has_consult %}<p class="flash">Your cart has a prescription item. Book a <a href="{{ url_for('consult') }}">consultation</a> first.</p>{% endif %}
-<form method="post" class="card" id="checkoutForm">
+{% if needs_rx %}<p class="flash">Your cart has a prescription item. Submit a <a href="/care?category=Medicine">medicine request</a> for veterinary review.</p>{% endif %}
+<form method="post" class="card" id="checkoutForm"><input type="hidden" name="csrf" value="{{ csrf_token }}">
   {% if g.user and g.user['points'] %}<label class="check"><input type="checkbox" name="use_points"> Use paw points (up to 20% off)</label>{% endif %}
   <div class="row" style="margin:0 0 8px; justify-content:flex-start; gap:8px;">
     <button class="btn alt" type="button" id="useLocationBtn">Use current location</button>
@@ -13,8 +13,7 @@
   <label>City<input id="cityInput" type="text" name="city" placeholder="Enter your city" required></label>
   <label>Payment method<select name="payment_method">
     <option>Cash on Delivery</option>
-    <option>Online Payment</option>
-    <option>UPI / Wallet</option>
+
   </select></label>
   <button class="btn">Place order</button>
 </form>

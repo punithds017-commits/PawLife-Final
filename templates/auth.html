@@ -13,10 +13,12 @@
 
   <div class="auth-panel auth-form-panel">
     <h2>{{ 'Create account' if mode=='register' else 'Log in' }}</h2>
-    <form method="post" class="auth-form">
-      {% if mode=='register' %}<label>Your name<input name="name" required></label>{% endif %}
+    <form method="post" class="auth-form"><input type="hidden" name="csrf" value="{{ csrf_token }}">
+      {% if mode=='register' %}<label>Name or hospital name<input name="name" required></label>
+  <label>Account type<select name="role"><option value="owner">Pet owner</option><option value="hospital">Hospital administrator</option><option value="professional">Pet service professional</option></select></label>
+  {% include "location.html" %}<small>Providers complete verification under My profile. Use at least 10 password characters.</small>{% endif %}
       <label>Email<input name="email" type="email" required></label>
-      <label>Password<input name="password" type="password" minlength="6" required></label>
+      <label>Password<input name="password" type="password" {% if mode=='register' %}minlength="10"{% endif %} required></label>
       <button class="btn">{{ 'Create account' if mode=='register' else 'Log in' }}</button>
       <p class="muted">{% if mode=='register' %}Have an account? <a href="{{ url_for('login') }}">Log in</a>{% else %}New here? <a href="{{ url_for('register') }}">Create account</a>{% endif %}</p>
     </form>
