@@ -2,20 +2,23 @@
 <h1>Your cart</h1>
 <a href="/shop">Continue shopping</a>
 {% for p,q in rows %}<article class="card actions">{% if p.image %}<img width="84" alt="" src="{{ p.image }}">{% endif %}
-<div><b>{{ p.name }}</b> {{ p.variant or '' }}<br>INR {{ p.price }} each {% if p.stock!=none %} &middot; {{ p.stock }} available{% endif %}</div>
+<div><b>{{ p.name }}</b> {{ p.variant or '' }}<br>&#8377;{{ p.price }}.00 each {% if p.stock!=none %} &middot; {{ p.stock }} available{% endif %}</div>
 <form class="actions" method="post" action="/cart/add/{{ p.id }}">{% include 'token.html' %}
 <button class="btn alt" aria-label="Decrease" name="action" value="minus">&minus;</button>{{ q }}
 <button class="btn alt" aria-label="Increase" name="action" value="plus">+</button>
 <button class="btn alt" name="action" value="remove">Remove</button>
 {% if g.user %}<button class="btn alt" name="action" value="save">Save for later</button>{% endif %}</form>
-<strong>INR {{ p.price*q }}</strong></article>{% else %}<p>Your cart is empty.</p>{% endfor %}
-{% if rows %}<h2>Subtotal INR {{ subtotal }}</h2>
+<strong>&#8377;{{ p.price*q }}.00</strong></article>{% else %}<p>Your cart is empty.</p>{% endfor %}
+{% if rows %}<h2>Subtotal &#8377;{{ subtotal }}.00</h2>
 <form class="actions"><label>Coupon<input name="coupon" value="{{ coupon.code if coupon else '' }}"></label><button class="btn alt">Apply</button>{% if coupon %}<span>{{ coupon.code }} saves INR {{ saving }}</span><a href="/cart">Remove</a>{% endif %}</form>
 {% if not g.user %}<a class="btn" href="/login">Sign in to check out</a>{% else %}
-<form method="post" class="card" id="checkoutForm">{% include 'token.html' %}
+<a class="btn" href="#checkoutForm">Proceed to checkout</a>
+<form method="post" class="card checkout" id="checkoutForm" data-lock data-total="{{ total }}" data-discount="{{ points_cap }}">
+<span class="eyebrow">PawLife</span><h1>Secure checkout</h1>
+<nav class="checkout-steps"><a href="/cart">1 Cart</a> &rarr; <span>2 Delivery</span> &rarr; <a href="#methods">3 Payment</a></nav>{% include 'token.html' %}
 <input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="subtotal" value="{{ subtotal }}">{% if coupon %}<input type="hidden" name="coupon" value="{{ coupon.code }}"><input type="hidden" name="saving" value="{{ saving }}">{% endif %}
 <h2>1 &middot; Delivery</h2><a href="/addresses">Manage saved addresses</a><p>{{ g.user.name }} &middot; {{ g.user.email }}</p>
-<label>Mobile number<input required type="tel" pattern="[6-9][0-9]{9}" name="phone" value="{{ last.phone or g.user.phone or '' }}"></label>
+<div class="delivery-fields"><label>Mobile number<input required type="tel" pattern="[6-9][0-9]{9}" name="phone" value="{{ last.phone or g.user.phone or '' }}"></label>
   <div class="row" style="margin:0 0 8px; justify-content:flex-start; gap:8px;">
     <button class="btn alt" type="button" id="useLocationBtn">Use current location</button>
     <span class="muted" id="locationStatus">Sends coordinates to OpenStreetMap for address lookup</span>
@@ -23,14 +26,22 @@
   <label>Delivery address<input id="addressInput" type="text" name="address" value="{{ last.address or '' }}" placeholder="House no, street, landmark" required></label>
   <label>City<input id="cityInput" type="text" name="city" value="{{ last.city or '' }}" placeholder="Enter your city" required></label>
   <label>State<input required name="region" value="{{ last.region or '' }}"></label><label>PIN code<input required name="pin" pattern="[1-9][0-9]{5}" value="{{ last.pin or '' }}"></label>
-<h2>2 &middot; Review and pay</h2><p>Standard delivery &middot; No additional fees applied</p>
-{% if g.user.points %}{% set discount=[g.user.points,total//5]|min %}<label class="check"><input type="checkbox" name="use_points" onchange="document.getElementById('sum').textContent=this.checked?{{ total-discount }}:{{ total }}">Use {{ discount }} Paw Points</label>{% endif %}
-<p>Order total INR <strong id="sum">{{ total }}</strong></p>
-<label>Payment method<select name="payment_method">
-    <option>Cash on Delivery</option>{% if online %}<option>Razorpay</option>{% endif %}
-
-  </select></label>
-  <button class="btn">Place order</button>
+</div><h2>2 &middot; Review and pay</h2><p>Standard delivery &middot; &#8377;{{ delivery }}.00
+<input type="hidden" name="delivery" value="{{ delivery }}"><input type="hidden" name="rate" value="{{ rate if rate!=none else '' }}"><input type="hidden" name="points_cap" value="{{ points_cap }}"></p>
+{% if g.user.points %}{% set discount=points_cap %}<label class="check"><input type="checkbox" name="use_points">Use {{ discount }} Paw Points</label>{% endif %}
+<fieldset id="methods"><legend>Choose your payment method</legend><div class="payment-options">
+{% for value,pair in methods.items() %}
+<label class="method"><input type="radio" name="payment_method" value="{{ value }}" required {{ 'checked' if value=='Cash on Delivery' }}>
+<span><strong>{{ pair[0] }}</strong><small>{{ pair[1] }}</small>
+{% if value in ['upi','qr','demo'] %}{% include 'upi_apps.html' %}{% endif %}
+{% if value not in ['demo','Cash on Delivery'] and environment=='test' %}<small>Gateway test mode</small>{% endif %}</span></label>
+{% endfor %}</div></fieldset>
+{% if 'demo' in methods %}<p>Demo QR is for local practice only. No funds, stock or points are transferred.</p>{% endif %}
+<p>Never share a UPI PIN or card number with PawLife. Complete payment only in the provider checkout or your UPI app.</p>
+{% if tax!=none %}<p>Included GST <span id="included" data-rate="{{ rate }}">&#8377;{{ '%.2f'|format(tax/100) }}</span></p>{% endif %}
+<div class="checkout-total">Total payable <strong id="sum">&#8377;{{ total }}.00</strong></div>
+<button id="place" class="btn">Place Cash on Delivery Order</button>
+<p id="paymentMessage" role="status"></p>
 </form>
 <script>
   const useLocationBtn = document.getElementById('useLocationBtn');

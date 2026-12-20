@@ -215,17 +215,28 @@ def test_species_and_stock(network):
     post(
         admin,
         "/manage",
+        400,
         action="product",
         name="Aquatic supplies",
         category="Habitat",
         price=40,
         stock=2,
         species=["Axolotl", "Goldfish"],
+    )
+    post(
+        admin,
+        "/manage",
+        action="product",
+        name="Farm brush",
+        category="Grooming",
+        price=40,
+        stock=2,
+        species=["Cow", "Buffalo"],
         variant="Small",
     )
-    for animal in ("Axolotl", "Goldfish"):
-        assert b"Aquatic supplies" in owner.get("/shop?species=" + animal).data
-    assert b"Aquatic supplies" not in owner.get("/shop?species=Horse").data
+    for animal in ("Cow", "Cattle", "Buffalo"):
+        assert b"Farm brush" in owner.get("/shop?species=" + animal).data
+    assert b"Farm brush" not in owner.get("/shop?species=Horse").data
     pid = db.execute("SELECT max(id) FROM products").fetchone()[0]
     assert owner.get(f"/products/{pid}").status_code == 200
     db.execute("UPDATE products SET expires='2000-01-01' WHERE id=?", (pid,))
@@ -459,3 +470,33 @@ def test_blood_unit_and_clinician_scope(network):
     post(hospital, "/staff", doctor=1, start=start)
     post(hospital, "/case/1", 409, action="schedule", doctor=1, start=start)
     assert b"Issued" in hospital.get("/care").data
+
+
+def test_store_range(network):
+    import app
+    from shop_catalogue import ITEMS
+
+    _, owner, _, db = network
+    app.init_db()
+    html = owner.get("/shop").get_data(as_text=True)
+    assert "Goldfish" not in html and "Parrot" not in html
+    for label, items in ITEMS.items():
+        assert f">{label}</option>" in html
+        result = owner.get("/shop", query_string={"species": label}).get_data(
+            as_text=True
+        )
+        for name, *_ in items:
+            assert name in result
+            assert db.execute(
+                "SELECT count(*) FROM products WHERE name=?", (name,)
+            ).fetchone() == (1,)
+    pid = db.execute(
+        "INSERT INTO products(name,category,price) VALUES('Parrot perch','Bird supplies',99)"
+    ).lastrowid
+    db.execute("INSERT INTO suitability VALUES(?,'Parrot')", (pid,))
+    db.commit()
+    assert b"Parrot perch" not in owner.get("/shop?species=Parrot").data
+    assert b"Bird supplies" not in owner.get("/shop").data
+    assert owner.get(f"/products/{pid}").status_code == 404
+    post(owner, f"/cart/add/{pid}", 404)
+    assert b"Parrot" in owner.get("/dogs").data

@@ -3,7 +3,7 @@
 <div><span class="eyebrow">PawLife &nbsp; / &nbsp; Animal care</span>
 <h1>Every species.<br><em>One family.</em></h1>
 <p>Find everyday supplies, connect with nearby veterinary teams and keep each animal&#39;s care in one place.</p>
-<div class="actions"><a class="btn" href="/shop">Explore the shop &rarr;</a><a class="btn alt" href="{{ '/care' if g.user else '/register' }}">{{ 'Find care' if g.user else 'Join PawLife' }}</a></div></div>
+<div class="actions"><a class="btn" href="/shop">Explore the shop &rarr;</a>{% if not g.user %}<a class="btn alt" href="/register">Join PawLife</a>{% endif %}</div></div>
 <img src="/static/family.png" width="1536" height="1024" alt="A budgie, rabbit, golden retriever and cat together"></section>
 <section class="tiles">{% for title,subtitle,url in [('Veterinary care','Consultations and checkups','/care?category=General'),('Blood network',open_count|string ~ ' open requests','/requests'),('Vaccinations','Plan a visit','/care?category=Vaccination'),('Pet services','Grooming and boarding','/care?category=Grooming')] %}
 <a class="card" href="{{ url }}"><strong>{{ title }} &nearr;</strong><br>{{ subtitle }}</a>{% endfor %}</section>

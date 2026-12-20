@@ -1,0 +1,17 @@
+{% extends 'base.html' %}{% block body %}
+<a href="/manage">Store operations</a><h1>Payments</h1>
+<h2>Live revenue &middot; UTC</h2><p>Captured or collected, excluding refunded orders. These figures ignore the filters below.</p>
+<div class="metrics"><article>Today<strong>&#8377;{{ revenue.daily }}.00</strong></article><article>This month<strong>&#8377;{{ revenue.monthly }}.00</strong></article></div>
+<h2>Transaction history</h2>
+<form class="card actions">
+<label>Order, gateway or payment ID<input name="q" value="{{ request.args.q }}"></label>
+{% for name,values in [('environment',['live','test','legacy']),('method',methods|map(attribute='instrument')),('state',states|map(attribute='payment_state'))] %}
+<label>{{ name|title }}<select name="{{ name }}"><option value="">All</option>{% for value in values %}<option {{ 'selected' if request.args.get(name)==value }}>{{ value }}</option>{% endfor %}</select></label>{% endfor %}
+{% for name in ['from','to'] %}<label>{{ name|title }}<input type="date" name="{{ name }}" value="{{ request.args.get(name,'') }}"></label>{% endfor %}<button class="btn">Filter</button></form>
+<div class="metrics">{% for key in totals.keys() %}<article>{{ key|upper if key in ['upi','cod'] else key|title }}<strong>{{ totals[key] }}</strong></article>{% endfor %}</div>
+<p>Latest 200 matching orders. Filter by environment to separate gateway tests.</p>
+{% for o in result %}<article class="card"><b>#{{ o.id }} &middot; {{ o.environment|upper }} &middot; {{ o.instrument }} &middot; &#8377;{{ o.total }}.00</b>
+<p>{{ o.payment_state }} &middot; {{ o.status }} &middot; {{ o.created }}</p>
+<p>{{ o.gateway_order or o.qr_id or '' }} {{ o.payment_id or '' }} {{ o.refund_id or '' }} {{ o.failure or '' }}</p>
+{% if o.token and o.payment_state in ['Paid','Collected on delivery','Due on delivery','Refunded'] %}<a href="/orders/{{ o.id }}/document">Download document</a>{% endif %}</article>{% else %}No matching transactions.{% endfor %}
+{% if demos %}<h2>Development simulations &middot; excluded from totals</h2>{% for d in demos %}<p>{{ d.txn }} &middot; {{ d.state }} &middot; &#8377;{{ d.amount }}.00</p>{% endfor %}{% endif %}{% endblock %}

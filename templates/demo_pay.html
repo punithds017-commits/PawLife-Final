@@ -1,0 +1,27 @@
+{% extends 'base.html' %}{% block body %}
+<section class="card payment-panel">
+<span class="demo-banner">Development simulation &middot; No money will be transferred</span>
+<h1>PawLife &middot; Demo checkout</h1>
+<p>Demo order <code>{{ d.ref }}</code><br>Demo transaction <code>{{ d.txn }}</code></p>
+<p class="amount">&#8377;{{ d.amount }}.00</p>
+<strong>{{ d.state }}</strong>
+{% if d.state=='DEMO_PENDING' %}
+<p><button class="btn" data-open-qr>Open demo QR</button></p>
+<dialog id="payQR" class="pay-dialog" aria-labelledby="qrHeading">
+<span class="demo-banner">Demo only &middot; No real payment</span>
+<h2 id="qrHeading">PawLife &middot; Scan &amp; pay</h2>
+<b>&#8377;{{ d.amount }}.00</b> &middot; #{{ d.ref }}
+<img class="qr-image" src="/demo-pay/{{ d.ref }}/image" alt="Non-payment demonstration code">
+{% include 'upi_apps.html' %}
+<p>Scan with your camera to read the demo details. Use the buttons below to simulate a result.</p>
+<p><span class="wait-dot"></span> Waiting for simulation &middot; <time data-expiry="{{ d.expires }}"></time></p>
+<form class="actions" method="post" data-lock>{% include 'token.html' %}
+<button class="btn" name="action" value="DEMO_SUCCESS">Demo payment &middot; Simulate success</button>
+<button class="btn alt" name="action" value="DEMO_FAILED">Simulate failed payment</button>
+<button class="btn alt" name="action" value="DEMO_PENDING">Simulate pending payment</button>
+<button class="btn alt" name="action" value="DEMO_CANCELLED">Cancel demo payment</button></form>
+<button class="btn alt" data-close-qr>Close</button></dialog>
+<div data-watch="/demo-pay/{{ d.ref }}/status" data-state="DEMO_PENDING"></div>
+{% elif d.state=='DEMO_SUCCESS' %}<p><span class="pay-check">&#10003;</span></p><h2>Simulated payment successful</h2><p>No order was placed. Your cart is unchanged.</p>
+{% else %}<form method="post" data-lock>{% include 'token.html' %}<button class="btn" name="action" value="retry">Retry payment with new QR</button></form>{% endif %}
+<p id="paymentMessage" role="status"></p><a href="/cart">Return to cart</a></section>{% endblock %}

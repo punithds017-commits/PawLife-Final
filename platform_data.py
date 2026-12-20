@@ -22,6 +22,11 @@ GROUPS = {
 }
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS demo_payments(ref TEXT PRIMARY KEY,owner INTEGER REFERENCES users,token TEXT,
+ amount INTEGER NOT NULL,txn TEXT UNIQUE,state TEXT DEFAULT 'DEMO_PENDING',expires INTEGER,
+ created TEXT DEFAULT CURRENT_TIMESTAMP,updated TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(owner,token));
+CREATE TABLE IF NOT EXISTS demo_history(ref TEXT REFERENCES demo_payments,state TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE UNIQUE INDEX IF NOT EXISTS qr_once ON orders(qr_id);
 CREATE TABLE IF NOT EXISTS coupons(code TEXT PRIMARY KEY,amount INTEGER NOT NULL CHECK(amount>0),
  minimum INTEGER NOT NULL CHECK(minimum>=amount),expires TEXT NOT NULL,active INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS product_reviews(owner INTEGER REFERENCES users,product INTEGER REFERENCES products,
@@ -95,6 +100,18 @@ def migrate(c):
             "batch TEXT",
         ],
         "orders": [
+            "delivery INTEGER DEFAULT 0",
+            "gst_paise INTEGER",
+            "gst_bps INTEGER",
+            "environment TEXT DEFAULT 'legacy'",
+            "instrument TEXT DEFAULT 'unknown'",
+            "currency TEXT DEFAULT 'INR'",
+            "qr_id TEXT",
+            "qr_url TEXT",
+            "paid_at TEXT",
+            "verified INTEGER DEFAULT 0",
+            "failure TEXT",
+            "updated TEXT",
             "coupon TEXT",
             "saving INTEGER DEFAULT 0",
             "refund_id TEXT",

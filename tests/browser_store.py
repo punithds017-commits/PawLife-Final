@@ -9,10 +9,11 @@ from test_network import PASSWORD
 network = test_network.network
 
 
-def test_store_ui(network):
+def test_store_ui(network, monkeypatch):
     import app
     from playwright.sync_api import sync_playwright
 
+    monkeypatch.setitem(app.app.config, "LOCAL_SIMULATOR", True)
     server = make_server("127.0.0.1", 0, app.app, threaded=True)
     thread = Thread(target=server.serve_forever)
     thread.start()
@@ -74,7 +75,27 @@ def test_store_ui(network):
                 pin="560001",
             ).items():
                 page.fill(f"[name={k}]", v)
-            page.get_by_text("Place order", exact=True).click()
+            page.check("[value=demo]")
+            page.click("#place")
+            page.wait_for_selector("dialog[open] .qr-image")
+            assert page.locator(".qr-image").evaluate(
+                "async img => { await img.decode(); return img.naturalWidth > 0; }"
+            )
+            assert page.locator("dialog").evaluate("d=>d.scrollWidth<=d.clientWidth+1")
+            page.click("[value=DEMO_FAILED]")
+            page.click("[value=retry]")
+            page.click("[value=DEMO_SUCCESS]")
+            page.wait_for_selector("text=Simulated payment successful")
+            check("/cart")
+            for k, v in dict(
+                phone="9876543210",
+                address="Test Lane",
+                city="Bengaluru",
+                region="Karnataka",
+                pin="560001",
+            ).items():
+                page.fill(f"[name={k}]", v)
+            page.get_by_text("Place Cash on Delivery Order", exact=True).click()
             page.wait_for_selector("text=Due on delivery", strict=False)
             assert not errors, errors
             assert not overflow, overflow

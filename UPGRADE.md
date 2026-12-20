@@ -1,12 +1,14 @@
 # PawLife platform upgrade checkpoint
 
+For the subsequent merchant checkout changes and current configuration, see README.md. The following is the earlier platform checkpoint.
+
 Base commit 47bd1f4 on master matched origin HEAD at audit. Work is on development/platform-upgrade. Use git log -1 and git diff --stat 47bd1f4..HEAD for the checkpoint ID and scope. No deployment or remote publication is part of this checkpoint.
 
 ## Audit and migration
 
 Flask, SQLite, Jinja and vanilla JavaScript remain the application stack. The existing role, care network, medical cases, AI, shop and donation tables are reused. The old root redirected guests to login and the landing page displayed unsupported statistics. The earlier checkout accepted only Cash on Delivery and explicitly rejected other methods. There was no gateway order, signature handler, payment webhook, payment log or captured-payment check. No particular bank rejection or merchant credential fault could be diagnosed. The original cart lived only in a session and orders lacked item snapshots. Store categories were a fixed list and non-canine/feline registration required a known blood group.
 
-Stop workers, back up SQLite, configure PAWLIFE_DB, install requirements and run python -m flask --app app routes before starting workers. See README for migration, environment, rollback and gateway steps. The automatic snapshot condition checks the new orders.saving column. Never rely on it as the only backup. SQLite changes run at import. Test first on a copy. Commercial operation requires disabling demo mode and reviewing existing seed listings.
+Stop workers, back up SQLite, configure PAWLIFE_DB, install requirements and run python -m flask --app app routes before starting workers. See README for migration, environment, rollback and gateway steps. The automatic snapshot condition checks the new orders.qr_id column. Never rely on it as the only backup. SQLite changes run at import. Test first on a copy. Commercial operation requires disabling demo mode and reviewing existing seed listings.
 
 platform_data.py adds product availability, stock, brand, variant, batch and expiration fields, address, checkout, coupon, reservation, payment and refund fields on orders, optional pet attributes and staff species. New tables include species, breeds, suitability, baskets, favorites, addresses, recovery, order_items, order_history, coupons, product_reviews, payment_events, suppliers, supply_orders, movements, vaccinations, lab_tests, equipment, blood_units, blood_activity, placements and applications. Unique constraints cover checkout retries, gateway identifiers, events, hospital units, reviews and active placements. The movements trigger records stock quantity changes. No original tables, source files or user records were removed. Legacy orders retain unknown payment status and may have no item lines.
 
@@ -62,3 +64,9 @@ Professional accounts retain listings, availability, quoting and work calendars.
 Modified .env.example, README.md, app.py, network.py, requirements.txt and templates/admin.html, alerts.html, auth.html, base.html, cart.html, case.html, consult.html, dogs.html, extra.html, home.html, identity.html and shop.html.
 
 Added UPGRADE.md, catalogue.json, platform_data.py, recovery.py, storefront.py, static/family.png, static/platform.css, templates/addresses.html, adoption.html, buy.html, document.html, manage.html, orders.html, problem.html, product.html, products.html, recovery.html, tests/browser_store.py and tests/test_store.py. No files removed. The old local ZIP predates this upgrade.
+
+## Merchant and UPI checkpoint
+
+The checkout originally displayed just COD when no credentials were present or demo stock was untracked. Standard Checkout now has selectable cards for configured gateway methods. Single-use merchant UPI codes use a separate QR provider reference. Local simulations use non-payment images and a separate ledger. See the README for setup, method flags, transaction safety and operator steps.
+
+With LOCAL_LLM_ENABLED=0, 106 automated tests passed, including local SDK fixture tests for signature, amount, replay, QR cancellation, expiry, retries, refunds, environment separation, delivery and included tax. Both opt-in Chrome scenarios passed after waiting for the QR PNG to decode. The store test covered simulation failure, retry, simulated success and COD. The temporary migration comparison covered 42 original tables excluding derived registry and categories. Integrity and foreign key checks passed. No merchant credentials or externally approved QR capability were available. No real payment, merchant test capture, gateway delivery, live refund or settlement was performed.

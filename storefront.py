@@ -18,7 +18,9 @@ from flask import (
     session,
 )
 import network as net
+import merchant
 from platform_data import RETAIL
+from shop_catalogue import ANIMALS
 from network import field, number, one, rows, sql, require, save
 
 bp = Blueprint("store", __name__)
@@ -39,27 +41,37 @@ def allowed_species(name):
     return not row or row[0]  # Custom free-text species remain supported.
 
 
+def retail_animals():
+    active = set(species())
+    return {label: name for label, name in ANIMALS.items() if name in active}
+
+
+def store_label(value):
+    for label, name in ANIMALS.items():
+        if value.casefold() in (name.casefold(), label.casefold()):
+            return label
+    return None
+
+
 def landing():
     return render_template(
         "home.html",
         open_count=one("SELECT count(*) FROM requests WHERE status='open'")[0],
-        animals=[
-            r[0]
-            for r in rows("""SELECT DISTINCT s.name FROM species s JOIN suitability x
-            ON x.species=s.name JOIN products p ON p.id=x.product WHERE s.active AND p.active AND NOT p.rx
-            ORDER BY s.name""")
-        ],
-        items=rows(
-            "SELECT * FROM products WHERE active AND NOT rx ORDER BY id DESC LIMIT 4"
-        ),
+        animals=retail_animals(),
+        items=rows("SELECT * FROM retail_products ORDER BY id DESC LIMIT 4"),
     )
 
 
 def context():
     count = (
-        one("SELECT coalesce(sum(qty),0) FROM baskets WHERE owner=?", g.uid)[0]
+        one(
+            "SELECT coalesce(sum(qty),0) FROM baskets WHERE owner=? AND product IN (SELECT id FROM retail_products)",
+            g.uid,
+        )[0]
         if g.get("uid")
-        else sum(session.get("cart", {}).values())
+        else sum(q for _, q in basket())
+        if session.get("cart")
+        else 0
     )
     return dict(
         cart_count=count,
@@ -70,7 +82,8 @@ def context():
 
 def shop():
     args = request.args
-    filters, values = ["p.active", "NOT p.rx"], []
+    filters, values = ["1"], []
+    animals = retail_animals()
     for key, expr in {
         "cat": "p.category=?",
         "brand": "p.brand=?",
@@ -79,6 +92,11 @@ def shop():
     }.items():
         val = args.get(key, "").strip()[:100]
         if val:
+            if key == "species":
+                val = animals.get(store_label(val), "")
+                if not val:
+                    filters.append("0")
+                    continue
             filters.append(expr)
             values.append("%" + val + "%" if key == "q" else val)
     if args.get("saved"):
@@ -100,7 +118,7 @@ def shop():
     }.get(args.get("sort"), "p.id DESC")
     page = min(100000, max(1, args.get("page", 1, type=int)))
     items = rows(
-        "SELECT p.* FROM products p WHERE "
+        "SELECT p.* FROM retail_products p WHERE "
         + " AND ".join(filters)
         + " ORDER BY "
         + sort
@@ -119,17 +137,22 @@ def shop():
             if k
             in ("cat", "brand", "species", "q", "saved", "max", "sort", "available")
         },
-        animals=species(),
-        cats=rows("SELECT DISTINCT category FROM products WHERE active AND NOT rx"),
-        pets=rows(
-            "SELECT name,pet_type FROM dogs WHERE user_id=? AND NOT archived", g.uid
-        ),
+        animals=animals,
+        selected_animal=store_label(args.get("species", "")),
+        cats=rows("SELECT DISTINCT category FROM retail_products ORDER BY category"),
+        pets=[
+            dict(name=d["name"], pet_type=store_label(d["pet_type"]))
+            for d in rows(
+                "SELECT name,pet_type FROM dogs WHERE user_id=? AND NOT archived", g.uid
+            )
+            if store_label(d["pet_type"]) in animals
+        ],
     )
 
 
 @bp.get("/products/<int:pid>")
 def product(pid):
-    p = one("SELECT * FROM products WHERE id=? AND active AND NOT rx", pid)
+    p = one("SELECT * FROM retail_products WHERE id=?", pid)
     require(p, 404)
     return render_template(
         "product.html",
@@ -139,10 +162,13 @@ def product(pid):
             pid,
         ),
         can_review=eligible_review(pid),
-        animals=rows("SELECT species FROM suitability WHERE product=?", pid),
+        animals=[
+            store_label(r[0])
+            for r in rows("SELECT species FROM retail_matches WHERE product=?", pid)
+        ],
         items=rows(
-            """SELECT DISTINCT p.* FROM products p JOIN suitability a ON a.product=p.id
-             JOIN suitability b ON a.species=b.species WHERE b.product=? AND p.id!=? AND p.active AND NOT p.rx LIMIT 4""",
+            """SELECT DISTINCT p.* FROM retail_products p JOIN retail_matches a ON a.product=p.id
+             JOIN retail_matches b ON a.species=b.species WHERE b.product=? AND p.id!=? AND p.active AND NOT p.rx LIMIT 4""",
             pid,
             pid,
         ),
@@ -166,7 +192,7 @@ def basket():
         return [
             (p, p["qty"])
             for p in rows(
-                """SELECT p.*,b.qty FROM baskets b JOIN products p ON p.id=b.product
+                """SELECT p.*,b.qty FROM baskets b JOIN retail_products p ON p.id=b.product
                    WHERE b.owner=? ORDER BY p.id""",
                 g.uid,
             )
@@ -174,13 +200,13 @@ def basket():
     return [
         (p, q)
         for k, q in session.get("cart", {}).items()
-        if (p := one("SELECT * FROM products WHERE id=?", k))
+        if (p := one("SELECT * FROM retail_products WHERE id=?", k))
     ]
 
 
 def merge(uid):
     for key, qty in session.get("cart", {}).items():
-        p = one("SELECT * FROM products WHERE id=?", key)
+        p = one("SELECT * FROM retail_products WHERE id=?", key)
         if not p or not available(p, 1):
             continue
         old = one("SELECT qty FROM baskets WHERE owner=? AND product=?", uid, key)
@@ -204,7 +230,7 @@ def change(pid, qty):
 
 
 def add(pid):
-    p = one("SELECT * FROM products WHERE id=?", pid)
+    p = one("SELECT * FROM retail_products WHERE id=?", pid)
     require(p, 404)
     qty = next((q for item, q in basket() if item["id"] == pid), 0)
     action = field("action") or "add"
@@ -254,7 +280,7 @@ def client():
 
 def record(oid, state):
     order = one("SELECT * FROM orders WHERE id=?", oid)
-    sql("UPDATE orders SET status=? WHERE id=?", state, oid)
+    sql("UPDATE orders SET status=?,updated=CURRENT_TIMESTAMP WHERE id=?", state, oid)
     sql(
         "INSERT INTO order_history(purchase,state,actor) VALUES(?,?,?)",
         oid,
@@ -293,7 +319,12 @@ def release(order, state):
         order["discount"],
         order["user_id"],
     )
-    sql("UPDATE orders SET payment_state=? WHERE id=?", state, order["id"])
+    sql(
+        "UPDATE orders SET payment_state=?,failure=? WHERE id=?",
+        state,
+        state,
+        order["id"],
+    )
     record(order["id"], state)
 
 
@@ -357,17 +388,26 @@ def cart():
         else None
     )
     saving = coupon["amount"] if coupon else 0
+    delivery, rate = merchant.fees()
+    gross = total - saving + delivery
     if request.method == "GET":
         if code and not coupon:
             flash("Coupon unavailable or minimum spend not met.")
         return render_template(
             "cart.html",
             rows=items,
-            total=total - saving,
+            total=gross,
+            points_cap=min(g.user["points"], (total - saving) // 5) if g.uid else 0,
+            delivery=delivery,
+            rate=rate,
+            tax=merchant.included_tax(gross, rate),
             subtotal=total,
             coupon=coupon,
             saving=saving,
-            online=configured() and all(p["stock"] is not None for p, q in items),
+            methods=merchant.options(
+                configured() and all(p["stock"] is not None for p, q in items)
+            ),
+            environment=merchant.mode(),
             token=secrets.token_hex(18),
             last=delivery_address(),
         )
@@ -398,13 +438,19 @@ def cart():
         flash("Stock or prices changed. Check your cart before continuing.")
         return save("/cart")
     address, city = field("address", True), field("city", True)
-    method = field("payment_method") or COD
-    require(method == COD or (method == ONLINE and configured()))
+    instrument = field("payment_method") or COD
+    require(
+        instrument
+        in merchant.options(
+            configured() and all(p["stock"] is not None for p, q in items)
+        )
+    )
+    method = instrument if instrument in (COD, "demo") else ONLINE
     pin, phone, region = field("pin"), field("phone"), field("region")
     if method == ONLINE:
         require(all(p["stock"] is not None for p, q in items), 409)
     if (
-        method == ONLINE
+        method in (ONLINE, "demo")
         or field("token")
         or pin
         or phone
@@ -423,8 +469,23 @@ def cart():
         if field("use_points")
         else 0
     )
-    amount = total - discount
+    amount = total - discount + delivery
+    if (delivery or field("delivery")) and field("delivery") != str(delivery):
+        flash("Delivery charge changed. Review the total before continuing.")
+        return save("/cart")
+    if (rate is not None or field("rate")) and field("rate") != str(rate):
+        flash("Tax settings changed. Review the order again.")
+        return save("/cart")
+    if (
+        field("use_points")
+        and field("points_cap")
+        and field("points_cap") != str(discount)
+    ):
+        flash("Your available points changed. Review the updated total.")
+        return save("/cart")
     require(amount > 0)
+    if method == "demo":
+        return merchant.new_demo(token, amount)
     online = method == ONLINE
     until = datetime.now(timezone.utc) + timedelta(
         minutes=int(os.getenv("RESERVATION_MINUTES", "20"))
@@ -446,6 +507,24 @@ def cart():
         "Pending" if online else "Due on delivery",
         until.isoformat() if online else None,
     ).lastrowid
+    environment = (
+        merchant.mode()
+        if online
+        else ("live" if os.getenv("PAWLIFE_DEMO", "1") == "0" else "test")
+    )
+    sql(
+        "UPDATE orders SET environment=?,instrument=? WHERE id=?",
+        environment,
+        instrument,
+        oid,
+    )
+    sql(
+        "UPDATE orders SET delivery=?,gst_bps=?,gst_paise=? WHERE id=?",
+        delivery,
+        rate,
+        merchant.included_tax(amount, rate),
+        oid,
+    )
     if coupon:
         sql("UPDATE orders SET coupon=?,saving=? WHERE id=?", code, saving, oid)
     for p, q in items:
@@ -465,6 +544,26 @@ def cart():
         clear_items(order)
         return save(f"/orders/{oid}")
     net.db().commit()
+    if instrument == "qr":
+        try:
+            qr = merchant.create_qr(client(), order)
+        except Exception:
+            sql("BEGIN IMMEDIATE")
+            if owned(oid)["status"] == "Pending":
+                release(order, "Failed")
+                sql(
+                    "UPDATE orders SET failure='Merchant QR unavailable' WHERE id=?",
+                    oid,
+                )
+            flash("QR setup failed. Review your cart and try another method.")
+        else:
+            sql(
+                "UPDATE orders SET qr_id=?,qr_url=? WHERE id=? AND status='Pending'",
+                qr["id"],
+                qr["image_url"],
+                oid,
+            )
+        return save(f"/orders/{oid}")
     try:
         remote = client().order.create(
             {"amount": amount * 100, "currency": "INR", "receipt": f"paw-{oid}"},
@@ -513,8 +612,11 @@ def owned(oid):
 @bp.get("/orders/<int:oid>")
 def details(oid):
     o = owned(oid)
+    if o["status"] == "Pending" and o["reserved_until"] <= now():
+        o = dict(o, status="Expired")
     can_pay = (
         configured()
+        and o["environment"] == merchant.mode()
         and o["gateway_order"]
         and o["status"] == "Pending"
         and o["reserved_until"] > now()
@@ -523,6 +625,12 @@ def details(oid):
         "orders.html",
         o=o,
         key=os.getenv("RAZORPAY_KEY_ID") if can_pay else None,
+        qr=o["qr_url"]
+        if o["status"] == "Pending"
+        and o["environment"] == merchant.mode()
+        and configured()
+        and o["reserved_until"] > now()
+        else None,
         lines=rows("SELECT * FROM order_items WHERE purchase=?", oid),
         history=rows("SELECT * FROM order_history WHERE purchase=? ORDER BY id", oid),
     )
@@ -532,6 +640,23 @@ def details(oid):
 def cancel(oid):
     o = owned(oid)
     require(o["token"] and o["status"] in ("Pending", "Confirmed", "Delivered"), 409)
+    if o["qr_id"] and o["status"] == "Pending" and o["reserved_until"] > now():
+        require(o["environment"] == merchant.mode(), 409)
+        net.db().commit()
+        try:
+            response = client().qrcode.close(o["qr_id"], timeout=10)
+            require(
+                response["id"] == o["qr_id"]
+                and response["status"] == "closed"
+                and response["payments_count_received"] == 0,
+                409,
+            )
+        except Exception:
+            flash("Could not confirm QR closure. Check payment status before retrying.")
+            return redirect(f"/orders/{oid}")
+        sql("BEGIN IMMEDIATE")
+        o = owned(oid)
+        require(o["status"] == "Pending", 409)
     if o["payment_state"] == "Paid" or o["status"] == "Delivered":
         record(
             oid,
@@ -542,10 +667,17 @@ def cancel(oid):
     return save(f"/orders/{oid}")
 
 
-def reconcile(order, payment, event=None):
+def reconcile(order, payment, event=None, qr_id=None):
+    require(order["environment"] == merchant.mode(), 409)
+    linked = (
+        (qr_id == order["qr_id"] and payment.get("method") == "upi")
+        if qr_id
+        else (
+            order["gateway_order"] and payment.get("order_id") == order["gateway_order"]
+        )
+    )
     require(
-        payment.get("order_id") == order["gateway_order"]
-        and order["gateway_order"]
+        linked
         and payment.get("currency") == "INR"
         and payment.get("amount") == order["total"] * 100
         and payment.get("id"),
@@ -578,21 +710,30 @@ def reconcile(order, payment, event=None):
             record(oid, "Review required")
             return
         sql(
-            "UPDATE orders SET payment_id=?,payment_state='Paid' WHERE id=?",
+            """UPDATE orders SET payment_id=?,payment_state='Paid',verified=1,paid_at=CURRENT_TIMESTAMP,
+            instrument=coalesce(?,instrument),failure=NULL WHERE id=?""",
             payment["id"],
+            payment.get("method"),
             oid,
         )
         record(oid, "Confirmed")
         clear_items(order)
     elif status == "failed" and order["status"] == "Pending":
         release(order, "Failed")
+        sql(
+            "UPDATE orders SET failure=? WHERE id=?",
+            str(payment.get("error_code") or "Payment failed")[:80],
+            oid,
+        )
 
 
 @bp.post("/orders/<int:oid>/verify")
 def verify_payment(oid):
     o = owned(oid)
     require(
-        o["gateway_order"] and o["gateway_order"] == field("razorpay_order_id", True)
+        o["environment"] == merchant.mode()
+        and o["gateway_order"]
+        and o["gateway_order"] == field("razorpay_order_id", True)
     )
     pid = field("razorpay_payment_id", True)
     require(re.fullmatch(r"pay_[a-zA-Z0-9]+", pid))
@@ -607,6 +748,9 @@ def verify_payment(oid):
             )
         )
     except Exception:
+        if request.accept_mimetypes.best == "text/html":
+            flash("Verification failed. Check your order before paying again.")
+            return redirect(f"/orders/{oid}")
         abort(400)
     net.db().commit()
     try:
@@ -640,8 +784,25 @@ def webhook():
         require(data["event"] == "refund." + str(refund.get("status")))
         sql("BEGIN IMMEDIATE")
         o = one("SELECT * FROM orders WHERE payment_id=?", refund.get("payment_id"))
-        require(o, 404)
+        require(o and o["environment"] == merchant.mode(), 404)
         apply_refund(o, refund)
+        net.db().commit()
+        return "", 204
+    if data.get("event") == "qr_code.credited":
+        payload = data.get("payload", {})
+        qid = payload.get("qr_code", {}).get("entity", {}).get("id")
+        payment = payload.get("payment", {}).get("entity", {})
+        require(
+            qid
+            and payment.get("status") == "captured"
+            and payment.get("captured") is True
+        )
+        sql("BEGIN IMMEDIATE")
+        order = one("SELECT * FROM orders WHERE qr_id=?", qid)
+        require(order, 404)
+        reconcile(
+            order, payment, "qr_code.credited/" + str(payment.get("id")), qr_id=qid
+        )
         net.db().commit()
         return "", 204
     if data.get("event") not in ("payment.captured", "payment.failed"):
@@ -667,6 +828,7 @@ def fulfill(oid):
     if field("next") == "Refund":
         require(
             o
+            and o["environment"] == merchant.mode()
             and o["status"] == "Refund requested"
             and o["payment_state"] == "Paid"
             and o["payment_id"]
@@ -699,7 +861,10 @@ def fulfill(oid):
     )
     if FLOW[o["status"]] == "Delivered" and o["payment_state"] == "Due on delivery":
         require(field("collected"))
-        sql("UPDATE orders SET payment_state='Collected on delivery' WHERE id=?", oid)
+        sql(
+            "UPDATE orders SET payment_state='Collected on delivery',paid_at=CURRENT_TIMESTAMP WHERE id=?",
+            oid,
+        )
     record(oid, FLOW[o["status"]])
     return save("/manage")
 
@@ -826,8 +991,11 @@ def manage():
                 pid,
             )
         elif action == "product":
-            kinds = set(request.form.getlist("species"))
-            require(kinds and kinds.issubset(species()))
+            animals = retail_animals()
+            kinds = {
+                animals.get(store_label(k)) for k in request.form.getlist("species")
+            }
+            require(kinds and None not in kinds)
             expiry = field("expires") or None
             try:
                 require(not expiry or date.fromisoformat(expiry) > date.today())
@@ -857,7 +1025,22 @@ def manage():
     return render_template(
         "manage.html",
         coupons=rows("SELECT * FROM coupons"),
-        retail=RETAIL,
+        retail={
+            k: v
+            for k, v in RETAIL.items()
+            if k
+            in (
+                "Dog and Cat Food",
+                "Horse and Farm Animal Food",
+                "Pet Accessories",
+                "Housing and Bedding",
+                "Grooming Products",
+                "Toys and Enrichment",
+                "Hygiene and Waste Management",
+                "Horse and Farm Animal Accessories",
+            )
+        },
+        retail_animals=retail_animals(),
         suppliers=rows("SELECT * FROM suppliers"),
         supply=rows("""SELECT po.*,s.name supplier_name,p.name product_name FROM supply_orders po
             JOIN suppliers s ON s.id=po.supplier JOIN products p ON p.id=po.product ORDER BY po.id DESC"""),
@@ -870,7 +1053,7 @@ def manage():
         purchases=rows("SELECT * FROM orders ORDER BY id DESC"),
         flow=FLOW,
         sales=one(
-            "SELECT coalesce(sum(total),0) FROM orders WHERE payment_state='Paid'"
+            "SELECT coalesce(sum(total),0) FROM orders WHERE payment_state='Paid' AND environment='live' AND verified"
         )[0],
     )
 
@@ -904,20 +1087,35 @@ def apply_refund(order, refund):
 @bp.post("/orders/<int:oid>/check")
 def check_order(oid):
     o = owned(oid)
-    require(o["status"] == "Pending" and o["gateway_order"], 409)
+    require(
+        o["status"] == "Pending"
+        and (o["gateway_order"] or o["qr_id"])
+        and o["environment"] == merchant.mode(),
+        409,
+    )
     net.db().commit()
     gateway = client()
     try:
-        payments = gateway.order.payments(o["gateway_order"], timeout=10)["items"]
+        if o["qr_id"]:
+            payments = gateway.qrcode.fetch_all_payments(o["qr_id"], timeout=10)[
+                "items"
+            ]
+        else:
+            payments = gateway.order.payments(o["gateway_order"], timeout=10)["items"]
     except Exception:
+        if request.headers.get("X-Payment-Poll") == "1":
+            return {"error": "provider_unavailable"}, 503
         flash("Unable to check the payment provider. Try again later.")
         return redirect(f"/orders/{oid}")
     sql("BEGIN IMMEDIATE")
     captured = next((p for p in payments if p.get("status") == "captured"), None)
     if captured:
-        reconcile(owned(oid), captured)
+        reconcile(owned(oid), captured, qr_id=o["qr_id"])
     else:
         expire()
+    if request.headers.get("X-Payment-Poll") == "1":
+        net.db().commit()
+        return "", 204
     return save(f"/orders/{oid}")
 
 
@@ -981,7 +1179,12 @@ def addresses():
 
 @bp.get("/orders/<int:oid>/document")
 def document(oid):
-    o = owned(oid)
+    if g.uid and g.user["role"] == "admin":
+        net.role("admin")
+        o = one("SELECT * FROM orders WHERE id=?", oid)
+        require(o, 404)
+    else:
+        o = owned(oid)
     require(
         o["token"]
         and o["payment_state"]
@@ -1005,3 +1208,30 @@ def document(oid):
         "default-src 'none'; style-src 'unsafe-inline'"
     )
     return response
+
+
+@bp.get("/orders/<int:oid>/status")
+def payment_status(oid):
+    o = owned(oid)
+    expired = o["status"] == "Pending" and o["reserved_until"] <= now()
+    return (
+        {
+            "status": "Expired" if expired else o["status"],
+            "payment": o["payment_state"],
+            "verified": bool(o["verified"]),
+            "ready": bool(o["qr_id"] or o["gateway_order"]),
+        },
+        200,
+        {"Cache-Control": "no-store"},
+    )
+
+
+@bp.post("/orders/<int:oid>/retry")
+def retry(oid):
+    expire()
+    o = owned(oid)
+    require(
+        o["status"] in ("Expired", "Cancelled", "Failed") and not o["payment_id"], 409
+    )
+    flash("Review the latest prices and stock before starting another payment.")
+    return save("/cart#checkoutForm")

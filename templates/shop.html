@@ -1,8 +1,9 @@
 {% extends 'base.html' %}{% block body %}
 <span class="eyebrow">PawLife / Supplies</span><h1>{{ 'Wishlist' if filters.saved else 'Pet shop' }}</h1>
+{% if not filters.saved %}<nav class="actions" aria-label="Shop by animal">{% for a in animals %}<a class="{{ 'btn' if selected_animal==a else 'btn alt' }}" href="{{ url_for('shop',species=a) }}">{{ a }}</a>{% endfor %}</nav>{% endif %}
 <form class="card actions">{% if filters.saved %}<input type="hidden" name="saved" value="1">{% endif %}
 <label>Search<input name="q" value="{{ filters.q }}"></label>
-<label>Animal<select name="species"><option value="">All animals</option>{% for a in animals %}<option {{ 'selected' if filters.species==a }}>{{ a }}</option>{% endfor %}</select></label>
+<label>Animal<select name="species"><option value="">All animals</option>{% for a in animals %}<option {{ 'selected' if selected_animal==a }}>{{ a }}</option>{% endfor %}</select></label>
 <label>Category<select name="cat"><option value="">All categories</option>{% for c in cats %}<option {{ 'selected' if filters.cat==c.category }}>{{ c.category }}</option>{% endfor %}</select></label>
 <label>Brand<input name="brand" value="{{ filters.brand }}"></label><label>Up to INR<input type="number" name="max" min="0" value="{{ filters.max }}"></label>
 <label>Sort<select name="sort">{% for k,t in [('new','Newest'),('low','Price ascending'),('high','Price descending'),('popular','Most delivered')] %}<option value="{{ k }}" {{ 'selected' if filters.sort==k }}>{{ t }}</option>{% endfor %}</select></label>

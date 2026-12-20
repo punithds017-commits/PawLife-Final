@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="csrf-token" content="{{ csrf_token }}">
-<title>PawLife</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"><link rel="stylesheet" href="/static/platform.css">{% block head %}{% endblock %}</head>
+<title>PawLife</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"><link rel="stylesheet" href="/static/platform.css">{% if request.endpoint in ['cart','merchant.simulate','merchant.dashboard','store.details','store.orders'] %}<link rel="stylesheet" href="/static/checkout.css"><script defer src="/static/checkout.js"></script>{% endif %}{% block head %}{% endblock %}</head>
 <body>
 <div class="app-shell">
   <aside class="sidebar" id="sidebar">
@@ -47,7 +47,7 @@
   <main class="content-area" {% if g.user and request.endpoint in ['dashboard','network.center','network.detail','blood_requests','network.card'] %}data-live="{{ g.user.id }}"{% endif %}>
     {% for m in get_flashed_messages() %}<div class="toast" role="alert">{{ m }}</div>{% endfor %}
     {% if not g.user or g.user.role=="owner" %}
-    <nav class="topline" aria-label="Store"><a class="nav-care" href="/care">Find care</a><form action="/shop"><input type="search" aria-label="Search shop" name="q" placeholder="Search shop"><button class="btn">Search</button></form>
+    <nav class="topline" aria-label="Store">
     {% if g.user %}<a href="/addresses">Addresses</a><a href="/shop?saved=1">Wishlist</a><a href="/orders">Orders</a>{% endif %}<a href="/cart">Cart ({{ cart_count }})</a></nav>{% endif %}
     {% block body %}{% endblock %}
     <footer class="bottomline"><strong>&copy; PawLife</strong><a href="/dashboard">Dashboard</a>{% if not g.user or g.user.role=='owner' %}<a href="/shop">Shop</a><a href="/requests">Blood bank</a><a href="/adoption">Adoption</a><a href="/care?category=Boarding">Boarding</a>{% endif %}{% if support %}<a href="mailto:{{ support }}">Contact support</a>{% endif %}</footer>

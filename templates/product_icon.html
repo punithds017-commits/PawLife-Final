@@ -1,0 +1,12 @@
+{% set art={
+'Feeding':'M9 29h46l-5 14q-1 4-6 4H20q-5 0-6-4ZM7 29h50M18 23q3-10 12-5q6-9 13 0q5-2 7 5',
+'Grooming':'M11 24q0-6 6-6h21q6 0 6 6v8H11ZM44 24h10q5 0 5 4t-5 4H44M14 32v10m6-10v10m6-10v10m6-10v10m6-10v10',
+'Bedding':'M9 25l31-13 15 15-31 14ZM9 25v9l15 15 31-14v-8M24 41v8M20 25l17-7',
+'Storage':'M12 26h40v23H12ZM9 19h46v7H9ZM25 19v-6h14v6M27 32h10',
+'Hygiene':'M14 27l13-13 15 15-13 13ZM33 21L46 8M14 33l-6 6m12-1-7 7m13-1-7 7M45 41h12m-6-6v12',
+'Enrichment':'M32 10a22 22 0 1 0 0 44a22 22 0 1 0 0-44M14 20q19 10 12 33M50 44Q31 34 38 11',
+'Riding':'M10 24l12-10 12 6 10-4 10 16-9 14-15-3-12 5ZM16 26l8 14 7-3 12 3',
+'Walking':'M27 36C4 16 22 5 33 18Q42 6 52 17Q60 29 33 49ZM26 35l7 6',
+'Handling':'M11 19l20 10 20-10-7 22-13 7-13-7ZM31 29v19M20 24l-4-10m26 10 4-10'
+} %}
+<div class="product-art" aria-hidden="true"><svg viewBox="0 0 64 64" width="88" height="88" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="{{ art.get(p.category,art.Storage) }}"/></svg></div>

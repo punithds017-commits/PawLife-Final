@@ -8,6 +8,8 @@ import config
 import network as net
 import platform_data
 import storefront
+import merchant
+import shop_catalogue
 import recovery
 from flask import abort
 
@@ -67,7 +69,7 @@ def close_db(_):
 def init_db():
     con = sqlite3.connect(DB, timeout=15)
     if con.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone() and not any(
-        row[1] == "saving" for row in con.execute("PRAGMA table_info(orders)")
+        row[1] == "qr_id" for row in con.execute("PRAGMA table_info(orders)")
     ):
         backup = sqlite3.connect(f"{DB}.{secrets.token_hex(8)}.bak")
         try:
@@ -109,6 +111,7 @@ def init_db():
         if product[0] not in existing:
             con.execute("INSERT INTO products(name,category,price,info,rx,image) VALUES(?,?,?,?,?,?)", product)
     platform_data.migrate(con)
+    shop_catalogue.install(con, demo)
     if not demo:
         con.executemany("UPDATE products SET active=0 WHERE name=? AND stock IS NULL",
                         [(p[0],) for p in SEED])
@@ -140,7 +143,7 @@ def load_user():
         g.user = None
     g.uid = g.user["id"] if g.user else None
     if g.user and g.user["role"]!="owner" and request.blueprint!="network" and request.endpoint not in (
-            "dashboard","static","logout","home","login","store.manage","store.fulfill"):
+            "dashboard","static","logout","home","login","store.manage","store.fulfill","merchant.dashboard","store.document"):
         abort(403)
 
 def login_required(f):
@@ -395,6 +398,7 @@ app.add_url_rule("/cart/add/<int:pid>", "cart_add", storefront.add, methods=["PO
 app.add_url_rule("/cart", "cart", storefront.cart, methods=["GET", "POST"])
 app.context_processor(storefront.context)
 app.register_blueprint(storefront.bp)
+app.register_blueprint(merchant.bp)
 app.register_blueprint(recovery.bp)
 
 
@@ -420,4 +424,5 @@ init_db()
 from ai_routes import init_ai
 init_ai(app, DB, db)   # AI assistant + image screening (see ai_routes.py)
 if __name__ == "__main__":
+    app.config["LOCAL_SIMULATOR"] = True
     app.run(debug=False)

@@ -1,6 +1,6 @@
 {% extends 'base.html' %}{% block body %}
-<a href="/care">Account review</a><h1>Store operations</h1>
-<section class="tiles"><article class="card">Verified online captures<br><b>INR {{ sales }}</b></article><article class="card">Orders<br><b>{{ purchases|length }}</b></article><article class="card">Products<br><b>{{ products|length }}</b></article></section>
+<a href="/care">Account review</a><h1>Store operations</h1><a class="btn" href="/manage/payments">Payment dashboard</a>
+<section class="tiles"><article class="card">Live verified online captures<br><b>INR {{ sales }}</b></article><article class="card">Orders<br><b>{{ purchases|length }}</b></article><article class="card">Products<br><b>{{ products|length }}</b></article></section>
 <details class="card"><summary>Registered animals by species</summary>{% for t in totals %}<p>{{ t.pet_type }} &middot; {{ t.n }}</p>{% endfor %}</details>
 <details class="card"><summary>Suppliers and purchases</summary>
 <form class="actions" method="post">{% include 'token.html' %}<label>Supplier<input required name="name"></label><label>Contact<input required name="contact"></label><button class="btn" name="action" value="supplier">Add supplier</button></form>
@@ -21,7 +21,7 @@
 <p>Only ordinary retail goods. Medicines and vaccines use veterinary workflows.</p>
 <div class="tiles">{% for k in ['name','category','brand','variant','batch','expires','image','info','price','stock'] %}<label>{{ k|title }}<input name="{{ k }}" {% if k=='category' %}list="retail"{% endif %} type="{{ 'number' if k in ['price','stock'] else 'date' if k=='expires' else 'url' if k=='image' else 'text' }}" {{ 'required' if k in ['name','category','stock','price'] }}></label>{% endfor %}</div>
 <datalist id="retail">{% for group,names in retail.items() %}{% for n in names %}<option value="{{ group }} / {{ n }}">{% endfor %}{% endfor %}</datalist>
-<label>Applicable species<select required multiple name="species">{% for a in animals if a.active %}<option>{{ a.name }}</option>{% endfor %}</select></label><button class="btn">Publish product</button></form></details>
+<label>Applicable species<select required multiple name="species">{% for a in retail_animals %}<option>{{ a }}</option>{% endfor %}</select></label><button class="btn">Publish product</button></form></details>
 <details class="card"><summary>Inventory and pricing</summary>
 {% for p in products %}<form method="post" class="actions">{% include 'token.html' %}<input type="hidden" name="action" value="stock"><input type="hidden" name="product" value="{{ p.id }}"><b>{{ p.name }} {{ p.variant or '' }}</b>
 <label>Stock<input type="number" min="0" name="stock" placeholder="Untracked" required value="{{ p.stock if p.stock!=none else '' }}"></label>
@@ -34,7 +34,7 @@
 <label>Minimum spend in INR above discount<input required type="number" name="minimum" min="2"></label>
 <label>Valid through<input required type="date" name="expires"></label><label class="check"><input type="checkbox" name="active" checked>Active</label><button class="btn" name="action" value="coupon">Save coupon</button></form></details>
 <h2>Order queue</h2><a href="/manage?export=orders">Download orders CSV</a>
-{% for o in purchases %}<details class="card"><summary>#{{ o.id }} &middot; INR {{ o.total }} &middot; {{ o.status }} &middot; {{ o.payment_state }}</summary>
+{% for o in purchases %}<details class="card"><summary>#{{ o.id }} &middot; {{ o.environment }} &middot; INR {{ o.total }} &middot; {{ o.status }} &middot; {{ o.payment_state }}</summary>
 <p>{{ o.address }}, {{ o.city }}, {{ o.region or '' }} {{ o.pin or '' }} &middot; {{ o.phone or '' }}</p>
 {% for item in order_lines if item.purchase==o.id %}<p>{{ item.name }} &times; {{ item.qty }}</p>{% endfor %}
 {% if o.status=='Refund requested' %}<form action="/manage/orders/{{ o.id }}" method="post" onsubmit="return confirm('Issue a full payment refund after verifying eligibility and returned goods?')">{% include 'token.html' %}<button class="btn" name="next" value="Refund">Issue full refund</button></form>{% endif %}
