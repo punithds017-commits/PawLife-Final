@@ -44,7 +44,7 @@
   </header>
   <div id="sidebar-overlay" class="sidebar-overlay"></div>
 
-  <main class="content-area">
+  <main class="content-area" {% if g.user and request.endpoint in ['dashboard','network.center','network.detail','blood_requests','network.card'] %}data-live="{{ g.user.id }}"{% endif %}>
     {% for m in get_flashed_messages() %}<div class="toast" role="alert">{{ m }}</div>{% endfor %}
     {% block body %}{% endblock %}
   </main>

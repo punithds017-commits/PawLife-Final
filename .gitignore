@@ -56,3 +56,7 @@ ai/_lsa_cache.pkl
 
 # Windows shell redirect artefacts
 nul
+
+*.bak
+*.db-wal
+*.db-shm

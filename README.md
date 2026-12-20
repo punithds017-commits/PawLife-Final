@@ -17,7 +17,7 @@ The database (pawlife.db) and sample products are created on first run.
 
 ## First launch and migration
 
-Stop any older server and back up the database before deploying. The first import of app.py applies additive changes and refreshes the derived hospital registry. Existing accounts stay owners. Existing pets retain their IDs. Old open donations appear in Care with an option to check for hospitals. Older registration dates stay unknown. Tests use disposable databases.
+Stop any older server and back up the database before deploying. The first import of app.py applies additive changes and refreshes the derived hospital registry. Existing roles are retained. Accounts predating role support default to owner. Existing pets retain their IDs. Old open donations appear in Care with an option to check for hospitals. Older registration dates stay unknown. Tests use disposable databases.
 
 Set SECRET_KEY to a private random value shared by all workers. The development fallback changes on restart. Set HTTPS_ONLY=1 behind HTTPS. PAWLIFE_DB optionally selects another SQLite file. HOSPITAL_RADIUS_KM defaults to 10. All booking times use server local time. Event times are UTC.
 
@@ -95,3 +95,27 @@ Tests cover safety rules, BM25 retrieval, offline chat, ONNX inference, image qu
 - Have a vet review `ai/knowledge_base.json` and fill in `source`, `reviewed_on` and `reviewer` fields.
 - Replace the smoke-test ONNX model with a trained one (see `training/README.md`) and tune `IMAGE_MIN_SCORE` on the validation set.
 - Arrange independent provider verification, review local telemedicine and prescription requirements, configure backups and retention, and test HTTPS deployment before admitting real users.
+
+## Shared dashboard deployment
+
+1. Stop the old workers. Make an offline backup and set PAWLIFE_DB **before** starting Flask. Relative paths now resolve beside app.py. If an older launch used a different working directory, use the absolute path to that existing file. Keep backups outside any served directory.
+2. Set the same private SECRET_KEY, HOSPITAL_RADIUS_KM, server timezone and HTTPS_ONLY on all workers. Use HTTPS_ONLY=1 with HTTPS and leave it disabled for local HTTP. Install the existing requirements. Run `python -m flask --app app routes` once to initialize before starting workers. The first upgrade of a populated pre-read-status database also creates a SQLite snapshot beside it with a random .bak suffix. Secure that copy like the database.
+3. Run `python app.py` locally. For multiple workers use one host and the same local SQLite file with writable WAL and SHM files. The app enables foreign keys, WAL and a 15-second lock timeout. Avoid network filesystems. Monitor lock waits and request volume before scaling.
+4. Schedule `python -m flask --app app reminders` every 15 minutes with the same environment for reminders as appointments enter the next 24 hours. Bookings made inside that window trigger reminders immediately. The recipient, case and time identify duplicate reminders.
+5. To restore, stop all processes and restore the snapshot to a fresh file path. Point PAWLIFE_DB to it before starting the corresponding application version. Never mix a restored file with another database's WAL files.
+
+### Live updates and retries
+
+Authenticated dashboard, care, pet ID, donation board and case pages fetch their own server-rendered view about every two seconds. Each GET checks the session and role again. Polling is the live transport and recovery path. There is no socket broker or public event feed. Only one fetch runs per page at once. Reconnection requests a new snapshot. The browser replaces changed main content and keeps edited forms whose markup still matches. An expired session or revoked access redirects away. Background tabs can be throttled. Full HTML reads cost more than a dedicated event stream.
+
+Browser request forms generate a submission key. Clients posting to /new should reuse one Idempotency-Key header per logical submission and send the session CSRF field. A reused key returns the original case for that author. Unkeyed, attachment-free requests have a limited ten-second retry check before any reply. Use distinct keys for intentional repeats.
+
+### Verify with separate browser profiles
+
+- Sign in as an owner, an approved hospital with emergency coverage, and an approved professional in the same area. Use the registration and administrator steps above. Publish an enabled Walking listing for the pet species. Add an active veterinarian and two future slots.
+- Leave both providers on /care. Register the pet and check the hospital count, owner links and notices. Submit Blood. Accept at the hospital while the owner is offline, reconnect and check assignment. Use a second consenting owner for a donor offer. Only record verification after actual veterinary testing. Confirm the donation once and check the donor balance.
+- Use two additional hospitals for a linked equipment request. Verify their replies reach the initiating hospital and only a progress message reaches the owner. Test Emergency and Medicine separately with appropriate coverage and a test prescription image.
+- Select a hospital and an open time for General. Accept, book, change slots and cancel. Verify both calendars and released slots. A requested time is a preference until the provider books it. Veterinary slots are point times and professional appointments use listing duration. Working-hours text is informational.
+- Request Walking, offer a quote, choose a professional and confirm a proposed change. Start, finish, confirm and review. Check both calendars, notices and read counts. Quotes are estimates. Try a different account on the case URL to check denial.
+
+Run `python -m pytest tests -q` for the isolated suite. For the optional browser check, install Playwright in the test environment with `python -m pip install playwright` and use installed Chrome. Run `python -m pytest tests/browser_live.py -q -s`. Set LOCAL_LLM_ENABLED=0 for the lightweight test configuration. Browser tests use disposable users on a loopback server.

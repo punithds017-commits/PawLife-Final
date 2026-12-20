@@ -1,1 +1,4 @@
-{% if alerts %}<h3>Recent updates</h3>{% for a in alerts %}<p><a href="{{ '/requests' if a.message.startswith('Donation enquiry') else '/care#inbox' }}">#{{ a.ticket }} {{ a.message }}</a> &middot; {{ a.created }} UTC</p>{% endfor %}{% endif %}
+{% if alerts %}<h3>Recent updates &middot; {{ g.unread }} unread</h3>
+{% for a in alerts %}<p><a href="{{ '/requests' if a.kind=='donation' or a.message.startswith('Donation enquiry') else '/care#inbox' if a.ticket else '/care' }}">{{ '#' ~ a.ticket if a.ticket else '' }} {{ a.message }}</a> &middot; {{ a.created }} UTC</p>{% endfor %}
+{% if alerts|length==8 and request.args.get('updates')!='all' %}<a href="?updates=all">All updates</a>{% endif %}
+{% if g.unread %}<form action="/notices/read" method="post">{% include 'token.html' %}<input type="hidden" name="through" value="{{ alerts[0].id }}"><button class="btn alt">Mark all read</button></form>{% endif %}{% endif %}

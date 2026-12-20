@@ -12,7 +12,7 @@ app = Flask(__name__)
 app.secret_key = config.SECRET_KEY if config.SECRET_KEY not in ("", "change-me-in-production") else secrets.token_hex(32)
 app.config.update(SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.getenv("HTTPS_ONLY")=="1",
                   RADIUS_KM=float(os.getenv("HOSPITAL_RADIUS_KM","10")))
-DB = os.getenv("PAWLIFE_DB") or os.path.join(os.path.dirname(__file__), "pawlife.db")
+DB = os.path.abspath(os.path.join(app.root_path, os.getenv("PAWLIFE_DB") or "pawlife.db"))
 PET_TYPES = ["Dog", "Cat", "Horse", "Cattle", "Sheep", "Goat", "Pig", "Rabbit", "Chicken", "Duck", "Other domestic animal"]
 CANINE_BLOOD_TYPES = ["DEA 1.1 negative", "DEA 1.1 positive", "Unknown"]
 FELINE_BLOOD_TYPES = ["A", "B", "AB", "Unknown"]
@@ -53,7 +53,7 @@ SEED = [("Chicken & Veg Adult Dog Food 5kg", "Dog Food", 1299, "Balanced daily n
 
 def db():
     if "db" not in g:
-        g.db = sqlite3.connect(DB); g.db.row_factory = sqlite3.Row
+        g.db = sqlite3.connect(DB, timeout=15); g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA foreign_keys=ON")
     return g.db
 
@@ -63,7 +63,17 @@ def close_db(_):
     if d: d.close()
 
 def init_db():
-    con = sqlite3.connect(DB)
+    con = sqlite3.connect(DB, timeout=15)
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone() and not any(
+        row[1] == "read_at" for row in con.execute("PRAGMA table_info(notices)")
+    ):
+        backup = sqlite3.connect(f"{DB}.{secrets.token_hex(8)}.bak")
+        try:
+            con.backup(backup)
+        finally:
+            backup.close()
+    con.execute("PRAGMA foreign_keys=ON")
+    con.execute("PRAGMA journal_mode=WAL")
     try:
         con.execute("ALTER TABLE products ADD COLUMN image TEXT")
     except sqlite3.OperationalError:
@@ -96,6 +106,13 @@ def init_db():
         if product[0] not in existing:
             con.execute("INSERT INTO products(name,category,price,info,rx,image) VALUES(?,?,?,?,?,?)", product)
     con.commit(); con.close()
+
+@app.after_request
+def private_pages(response):
+    if g.get("user") and response.mimetype == "text/html":
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
+
 
 @app.before_request
 def load_user():
@@ -161,7 +178,7 @@ def dashboard():
     if g.user["role"]!="owner": return redirect("/care")
     mydogs = db().execute("SELECT * FROM dogs WHERE archived=0 AND user_id=? ORDER BY id DESC", (g.user["id"],)).fetchall()
     open_reqs = db().execute("SELECT * FROM requests WHERE status='open' ORDER BY id DESC").fetchall()
-    appts = db().execute("SELECT appointments.*, dogs.name dog FROM appointments JOIN dogs ON dogs.id=dog_id WHERE appointments.user_id=? AND day||'T'||slot>=strftime('%Y-%m-%dT%H:%M','now','localtime') ORDER BY day,slot", (g.user["id"],)).fetchall()
+    appts = db().execute("SELECT appointments.*, dogs.name dog FROM appointments JOIN dogs ON dogs.id=dog_id WHERE cancelled=0 AND appointments.user_id=? AND day||'T'||slot>=strftime('%Y-%m-%dT%H:%M','now','localtime') ORDER BY day,slot", (g.user["id"],)).fetchall()
     # Last AI screening per pet for dashboard health cards
     last_screenings = {}
     try:
@@ -342,17 +359,18 @@ def confirm(resp_id):
     compatible = r and r["dog_type"].strip().casefold() == r["request_type"].strip().casefold() \
         and r["dog_blood"].strip().casefold() != "unknown" \
         and r["dog_blood"].strip().casefold() == r["request_blood"].strip().casefold()
-    if r and not r["archived"] and r["verified_by"] and net.one("SELECT 1 FROM users WHERE id=? AND state='approved'",r["verified_by"]) and r["donor_owner"] != g.user["id"] and r["req_owner"] == g.user["id"] and r["status"] == "offered" \
+    if r and not r["archived"] and net.one("SELECT 1 FROM users WHERE id=? AND state='approved'", r["donor_owner"]) and r["verified_by"] and net.one("SELECT 1 FROM users WHERE id=? AND state='approved'",r["verified_by"]) and r["donor_owner"] != g.user["id"] and r["req_owner"] == g.user["id"] and r["status"] == "offered" \
             and r["request_status"] == "open" and potential_donor(r) and compatible:
         dog = db().execute("SELECT * FROM dogs WHERE id=?", (r["dog_id"],)).fetchone()
         db().execute("UPDATE responses SET status='donated' WHERE id=?", (resp_id,))
         db().execute("UPDATE requests SET status='fulfilled' WHERE id=?", (r["request_id"],))
         db().execute("UPDATE dogs SET last_donation=? WHERE id=?", (dt.date.today().isoformat(), dog["id"]))
         db().execute("UPDATE users SET points=points+? WHERE id=?", (POINTS_PER_DONATION, dog["user_id"]))
-        case = net.one("SELECT id FROM cases WHERE donation=?",r["request_id"])
+        case = net.one("SELECT id,status FROM cases WHERE donation=?",r["request_id"])
         if case:
             net.sql("UPDATE cases SET status='completed' WHERE id=?",case["id"])
-            net.log(case["id"], "Donation confirmed")
+            net.log(case["id"], "Donation confirmed", case["status"])
+            net.notify(dog["user_id"], case["id"], "Donation confirmed, 50 Paw Points awarded", "donation")
         db().commit(); flash("Donation confirmed and paw points awarded.")
     return redirect(url_for("blood_requests"))
 

@@ -9,7 +9,7 @@
 {% for k,group in queue|groupby('category') %}<a href="?filter={{ k|urlencode }}#inbox">{{ k }} ({{ group|length }})</a> {% endfor %}
 <p>{{ queue|selectattr('category','eq','Emergency')|rejectattr('status','in',['completed','declined','cancelled','closed'])|list|length }} active emergencies</p>
 {% elif not owner %}{% set rated=queue|selectattr('rating')|list %}
-<p>Estimated earnings from confirmed work &middot; INR {{ queue|selectattr('assigned','eq',g.user.id)|sum(attribute='price') }}</p>
+<p>Estimated earnings from confirmed work &middot; INR {{ queue|selectattr('assigned','eq',g.user.id)|rejectattr('status','eq','cancelled')|sum(attribute='price') }}</p>
 <p>{{ ((rated|sum(attribute='rating'))/(rated|length))|round(1) if rated else 'No ratings yet' }}</p>
 {% for r in rated[:5] %}<p>{{ r.rating }}/5 &middot; {{ r.review }}</p>{% endfor %}{% endif %}
 {% include 'alerts.html' %}</section>
@@ -47,7 +47,7 @@
 {% if r.status not in ['closed','declined'] or r.author==g.user.id %}<a href="/case/{{ r.id }}">View details</a>{% endif %}</div>
 {% else %}<p>No matching requests.</p>{% endfor %}
 {% if owner %}
-<h2>Appointments</h2>{% for a in appts %}<p>{{ a.day }} {{ a.slot }} &middot; {{ a.vet }} &middot; {{ a.dog }} &middot; {{ a.symptoms }}</p>{% else %}No appointments yet.{% endfor %}
+<h2>Appointments</h2>{% for job in queue if job.kind=='service' and job.status in ['scheduled','ongoing'] %}<p>{{ job.start }} &middot; {{ job.category }} &middot; {{ job.pet }}</p>{% endfor %}{% for a in appts %}<p>{{ a.day }} {{ a.slot }} &middot; {{ a.vet }} &middot; {{ a.dog }} &middot; {{ a.symptoms }}</p>{% else %}No veterinary appointments yet.{% endfor %}
 <h2>Professional directory</h2><div class="care-grid">{% for l in listings %}<section class="card">
 {% for k in ['photo','portfolio'] if l[k] %}<img src="/image/{{ k }}/{{ l.account }}" width="90" alt="{{ k }}">{% endfor %}
 <h3>{{ l.name }} &middot; {{ l.category }}</h3>{{ l.area }} &middot; {{ l.score or 'Unrated' }}

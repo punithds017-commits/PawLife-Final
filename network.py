@@ -23,7 +23,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 bp = Blueprint("network", __name__)
 MEDICAL = "Emergency|Blood|Medicine|General|Specialist|Checkup|Vaccination|Follow-up|Diagnostics|Surgery|Other medical"
 SERVICES = (
-    "Breeding|Caring|Grooming|Cleaning|Training|Walking|Boarding|Transportation|Feeding|Other service"
+    "Breeding|Caring|Grooming|Cleaning|Training|Walking|Daycare|Boarding|Transportation|Feeding|Other service"
 )
 RESOURCES = "Blood availability|Donor assistance|Emergency treatment|Medicines|Equipment|Specialist referral|Diagnostics support|Referral|Other resource"
 
@@ -73,12 +73,27 @@ def migrate(c, radius):
         "dogs": """archived INTEGER DEFAULT 0,lat REAL,lon REAL,area TEXT,gender TEXT,born TEXT,
         history TEXT,allergies TEXT,conditions TEXT,vaccines TEXT,due TEXT,registered TEXT,
         sharing INTEGER DEFAULT 0,contact INTEGER DEFAULT 0,photo BLOB,available INTEGER DEFAULT 0""",
+        "events": "previous_status TEXT,new_status TEXT",
+        "notices": "read_at TEXT,kind TEXT DEFAULT 'case',pet INTEGER REFERENCES dogs,dedupe TEXT",
+        "cases": "submission TEXT,proposal TEXT",
+        "appointments": "ticket INTEGER REFERENCES cases,cancelled INTEGER DEFAULT 0",
         "responses": "verified_by INTEGER REFERENCES users",
     }.items():
         cols = {r["name"] for r in c.execute(f"pragma table_info({table})")}
         for definition in spec.split(","):
             if definition.split()[0] not in cols:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {definition}")
+    c.execute("CREATE INDEX IF NOT EXISTS notice_feed ON notices(account,read_at,id)")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS reminder ON notices(account,dedupe)")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS retry ON cases(author,submission)")
+    c.execute("CREATE INDEX IF NOT EXISTS history ON events(ticket,id)")
+    c.execute("""UPDATE inbox SET start=(SELECT start FROM slots WHERE ticket=inbox.ticket), minutes=1
+                 WHERE start IS NULL AND EXISTS(SELECT 1 FROM slots s JOIN cases t ON s.ticket=t.id
+                 WHERE t.id=inbox.ticket AND t.assigned=inbox.recipient)""")
+    c.execute("""UPDATE appointments AS a SET ticket=(
+        SELECT s.ticket FROM slots s JOIN cases t ON s.ticket=t.id JOIN staff v ON v.id=s.doctor
+        WHERE t.pet=a.dog_id AND t.author=a.user_id AND s.start=a.day||'T'||a.slot AND v.name=a.vet)
+        WHERE ticket IS NULL""")
     for kind, names in [("medical", MEDICAL), ("service", SERVICES), ("resource", RESOURCES)]:
         c.executemany(
             "INSERT OR IGNORE INTO categories VALUES(?,?)", [(n, kind) for n in names.split("|")]
@@ -102,20 +117,31 @@ def distance(a, b, x, y):
 def rebuild(c, radius):
     hospitals = list(
         c.execute(
-            "SELECT id,lat,lon,radius FROM users WHERE role='hospital' AND state='approved' AND lat IS NOT NULL"
+            "SELECT id,lat,lon,radius FROM users WHERE role='hospital' AND verified AND state='approved' AND lat IS NOT NULL AND lon IS NOT NULL"
         )
     )
-    c.execute("DELETE FROM registry")
+    old = {(r[0], r[1]) for r in c.execute("SELECT pet,hospital FROM registry")}
+    current = set()
     for p in c.execute(
         """SELECT d.id,coalesce(d.lat,u.lat) lat,coalesce(d.lon,u.lon) lon
                           FROM dogs d JOIN users u ON u.id=d.user_id WHERE archived=0 AND u.state='approved'"""
     ):
-        if p["lat"] is None:
+        if p["lat"] is None or p["lon"] is None:
             continue
         for h in hospitals:
             km = distance(p["lat"], p["lon"], h["lat"], h["lon"])
             if km <= (h["radius"] or radius):
-                c.execute("INSERT INTO registry VALUES(?,?,?)", (p["id"], h["id"], km))
+                pair = (p["id"], h["id"])
+                current.add(pair)
+                c.execute("""INSERT INTO registry VALUES(?,?,?) ON CONFLICT(pet,hospital)
+                             DO UPDATE SET km=excluded.km WHERE km!=excluded.km""", (*pair, km))
+    c.executemany("DELETE FROM registry WHERE pet=? AND hospital=?", old - current)
+    for pet, hospital in sorted(old ^ current):
+        owner = c.execute("SELECT user_id FROM dogs WHERE id=?", (pet,)).fetchone()[0]
+        action = "linked" if (pet, hospital) in current else "unlinked"
+        for account in (owner, hospital):
+            c.execute("""INSERT INTO notices(account,pet,kind,message) VALUES(?,?,'registry',?)""",
+                      (account, pet, f"Pet #{pet} {action} to hospital #{hospital}"))
 
 
 def sync():
@@ -126,6 +152,12 @@ def install(app, connection):
     global db
     db = connection
     app.register_blueprint(bp)
+
+    @app.cli.command("reminders")
+    def reminders():
+        db().execute("BEGIN IMMEDIATE")
+        send_reminders()
+        db().commit()
 
     @app.cli.command("create-admin")
     @click.argument("email")
@@ -205,7 +237,8 @@ def save(url="/care"):
 def authenticated():
     if not g.user:
         return redirect("/login")
-    if g.user["state"] != "approved" and request.endpoint not in (
+    unverified = g.user["role"] in ("hospital", "professional") and not g.user["verified"]
+    if (g.user["state"] != "approved" or unverified) and request.endpoint not in (
         "network.account",
         "network.center",
         "network.image",
@@ -323,6 +356,12 @@ def pet_info(pid):
         pid,
     )
     sync()
+    if request.endpoint == "dogs":
+        sql("INSERT INTO notices(account,pet,kind,message) VALUES(?,?,'pet',?)",
+            g.uid, pid, f"Pet #{pid} registered")
+    if not one("SELECT 1 FROM registry WHERE pet=?", pid):
+        flash("No verified hospitals nearby." if lat is not None or g.user["lat"] is not None
+              else "Add coordinates to the pet or owner profile to find hospitals.")
 
 
 def permitted(pid):
@@ -364,6 +403,7 @@ def card(pid):
         )
         if due:
             sql("UPDATE dogs SET due=? WHERE id=?", due, pid)
+        sql("INSERT INTO notices(account,pet,kind,message) VALUES(?,?,'record',?)", p["user_id"], pid, f"New veterinary record for pet #{pid}")
         return save(request.path)
     return render_template(
         "identity.html",
@@ -429,17 +469,38 @@ def overview():
     )
 
 
+def send_reminders():
+    now = datetime.now()
+    for r in rows("""SELECT c.id,c.author,c.assigned,i.start FROM cases c
+            JOIN inbox i ON i.ticket=c.id AND i.recipient=c.assigned
+            WHERE c.status='scheduled' AND i.start BETWEEN ? AND ?""",
+            now.isoformat(timespec="minutes"), (now + timedelta(days=1)).isoformat(timespec="minutes")):
+        for uid in (r["author"], r["assigned"]):
+            sql("""INSERT OR IGNORE INTO notices(account,ticket,kind,message,dedupe)
+                    VALUES(?,?,'reminder',?,?)""", uid, r["id"], "Appointment at " + r["start"],
+                str(r["id"]) + "/" + r["start"])
+
+
 def notifications(uid):
-    return rows("SELECT * FROM notices WHERE account=? ORDER BY id DESC LIMIT 8", uid)
+    g.unread = one("SELECT count(*) FROM notices WHERE account=? AND read_at IS NULL", uid)[0]
+    return rows("SELECT * FROM notices WHERE account=? ORDER BY id DESC LIMIT ?", uid, -1 if request.args.get("updates")=="all" else 8)
 
 
-def notify(uid, key, message):
-    sql("INSERT INTO notices(account,ticket,message) VALUES(?,?,?)", uid, key, message)
+@bp.post("/notices/read")
+def mark_read():
+    sql("UPDATE notices SET read_at=CURRENT_TIMESTAMP WHERE account=? AND id<=? AND read_at IS NULL",
+        g.uid, number("through"))
+    return save("/dashboard" if g.user["role"] == "owner" else "/care")
 
 
-def log(key, message):
-    sql("INSERT INTO events(ticket,actor,message) VALUES(?,?,?)", key, g.uid, message)
+def notify(uid, key, message, kind="case"):
+    sql("INSERT INTO notices(account,ticket,message,kind) VALUES(?,?,?,?)", uid, key, message, kind)
+
+
+def log(key, message, previous=None):
     c = one("SELECT * FROM cases WHERE id=?", key)
+    sql("INSERT INTO events(ticket,actor,message,previous_status,new_status) VALUES(?,?,?,?,?)",
+        key, g.uid, message, previous or c["status"], c["status"])
     recipients = {c["author"]}
     if c["assigned"]:
         recipients.add(c["assigned"])
@@ -453,9 +514,10 @@ def log(key, message):
             key,
             (
                 c["category"] + " - " + message[:100]
-                if uid == c["author"] or c["assigned"]
+                if uid == c["author"] or c["assigned"] or message == "Submitted"
                 else c["category"] + " update"
             ),
+            c["category"] + "/" + message.split(" ")[0].lower(),
         )
 
 
@@ -500,9 +562,9 @@ def providers(kind, category, pet, x, y, target):
     typ = "professional" if kind == "service" else "hospital"
     for u in rows(
         """SELECT id,lat,lon,radius,emergency FROM users
-                  WHERE role=? AND state='approved' AND id!=? AND lat IS NOT NULL""",
+                  WHERE role=? AND verified AND state='approved' AND (? != 'resource' OR id!=?) AND lat IS NOT NULL AND lon IS NOT NULL""",
         typ,
-        g.uid,
+        kind, g.uid,
     ):
         uid = u["id"]
         if target and target != uid:
@@ -526,6 +588,12 @@ def providers(kind, category, pet, x, y, target):
 
 @bp.post("/new")
 def create():
+    submission = field("submission") or request.headers.get("Idempotency-Key") or None
+    if submission:
+        require(len(submission) <= 128)
+        existing = one("SELECT id FROM cases WHERE author=? AND submission=?", g.uid, submission)
+        if existing:
+            return redirect(f"/case/{existing[0]}")
     name = field("category", True)
     cat = one("SELECT kind FROM categories WHERE name=?", name)
     require(cat)
@@ -594,12 +662,31 @@ def create():
         details = blood + " " + field("quantity") + " - " + details
     target = number("target") if field("target") else None
     matches = list(providers(kind, name, pet, x, y, target))
+    if kind == "medical" and start and target:
+        if not one("""SELECT 1 FROM slots s JOIN staff v ON v.id=s.doctor
+                WHERE v.active AND v.hospital=? AND s.start=? AND s.ticket IS NULL""", target, start):
+            flash("Choose an open clinician slot for this hospital.")
+            return redirect("/care")
     if kind == "service":
-        matches = [
-            u
-            for u in matches
-            if not one("SELECT 1 FROM unavailable WHERE provider=? AND day=?", u, start[:10])
-        ]
+        matches = [uid for uid in matches if service_available(uid, name, start)]
+    if not submission:
+        # Legacy clients have no request token. Coalesce an immediate repeat
+        # only while no participant has responded.
+        retry = one("""SELECT id FROM cases WHERE author=? AND pet IS ? AND parent IS ?
+            AND category=? AND details=? AND preferred IS ? AND area IS ? AND urgency=?
+            AND contact=? AND lat IS ? AND lon IS ? AND status='pending'
+            AND created>=datetime('now','-10 seconds')
+            AND (SELECT count(*) FROM events WHERE ticket=cases.id)=1
+            ORDER BY id DESC LIMIT 1""", g.uid, pid, parent, name, details, start, area,
+            urgency, contact, x, y)
+        if retry and donation and not one("""SELECT 1 FROM cases c JOIN requests r ON r.id=c.donation
+                WHERE c.id=? AND r.clinic=?""", retry[0], field("clinic") or "Awaiting hospital"):
+            retry = None
+        if retry and not request.files.get("attachment") and set(matches) == {
+            r[0] for r in rows("SELECT recipient FROM inbox WHERE ticket=?", retry[0])
+        }:
+            db().rollback()
+            return redirect(f"/case/{retry[0]}")
     if target and not matches:
         flash("Provider unavailable for that category, species or location.")
         return redirect("/care")
@@ -620,6 +707,7 @@ def create():
         x,
         y,
     ).lastrowid
+    sql("UPDATE cases SET submission=? WHERE id=?", submission, key)
     for uid in matches:
         sql("INSERT INTO inbox(ticket,recipient) VALUES(?,?)", key, uid)
     log(key, "Submitted")
@@ -628,12 +716,33 @@ def create():
     return save(f"/case/{key}")
 
 
+def release_booking(key):
+    sql("UPDATE slots SET ticket=NULL WHERE ticket=?", key)
+    sql("UPDATE appointments SET cancelled=1 WHERE ticket=?", key)
+
+
+def check_booking(c, provider, start, minutes):
+    end = start + timedelta(minutes=minutes)
+    for r in sql("""SELECT i.start,i.minutes FROM inbox i JOIN cases c ON c.id=i.ticket
+            WHERE i.recipient=c.assigned AND c.id!=? AND i.start IS NOT NULL
+            AND (assigned=? OR pet=?) AND c.status IN ('scheduled','ongoing','performed')""",
+            c["id"], provider, c["pet"]):
+        other = datetime.fromisoformat(r["start"])
+        require(other >= end or other + timedelta(minutes=r["minutes"] or 1) <= start, 409)
+    for r in sql("""SELECT day,slot FROM appointments WHERE dog_id=? AND cancelled=0
+                    AND ticket IS NOT ?""", c["pet"], c["id"]):
+        other = datetime.fromisoformat(r["day"] + "T" + r["slot"])
+        require(not start <= other < end, 409)
+
+
 def schedule(c):
     key = c["id"]
     doctor = number("doctor")
     start = future()
     vet = one("SELECT * FROM staff WHERE id=? AND active=1 AND hospital=?", doctor, g.uid)
     require(vet, 403)
+    check_booking(c, None, datetime.fromisoformat(start), 1)
+    release_booking(key)
     require(
         sql(
             "UPDATE slots SET ticket=? WHERE doctor=? AND start=? AND ticket IS NULL",
@@ -645,32 +754,42 @@ def schedule(c):
     )
     day, time = start.split("T")
     require(
-        not one("SELECT 1 FROM appointments WHERE dog_id=? AND day=? AND slot=?", c["pet"], day, time),
+        not one("SELECT 1 FROM appointments WHERE cancelled=0 AND dog_id=? AND day=? AND slot=?", c["pet"], day, time),
         409,
     )
     sql(
-        """INSERT INTO appointments(user_id,dog_id,vet,day,slot,symptoms) VALUES(?,?,?,?,?,?)""",
-        c["author"],
+        """INSERT INTO appointments(ticket,user_id,dog_id,vet,day,slot,symptoms) VALUES(?,?,?,?,?,?,?)""",
+        key, c["author"],
         c["pet"],
         vet["name"],
         day,
         time,
         c["category"],
     )
+    sql("UPDATE inbox SET start=?,minutes=1 WHERE ticket=? AND recipient=?", start, key, g.uid)
     return vet["name"] + " " + start
 
 
-def check_days(provider, start, minutes):
+def service_available(uid, category, value):
+    minutes = one("SELECT minutes FROM listings WHERE account=? AND category=?", uid, category)[0]
+    start = datetime.fromisoformat(value)
+    end = start + timedelta(minutes=minutes)
+    if blocked(uid, start, minutes):
+        return False
+    return not one("""SELECT 1 FROM inbox i JOIN cases c ON i.ticket=c.id
+        WHERE c.assigned=i.recipient AND i.recipient=? AND c.status IN ('scheduled','ongoing','performed')
+        AND i.start<? AND datetime(i.start,'+'||i.minutes||' minutes')>datetime(?)""",
+        uid, end.isoformat(timespec="minutes"), value)
+
+
+def blocked(provider, start, minutes):
     last = (start + timedelta(minutes=minutes) - timedelta(seconds=1)).date()
-    require(
-        not one(
-            "SELECT 1 FROM unavailable WHERE provider=? AND day BETWEEN ? AND ?",
-            provider,
-            start.date().isoformat(),
-            last.isoformat(),
-        ),
-        409,
-    )
+    return one("SELECT 1 FROM unavailable WHERE provider=? AND day BETWEEN ? AND ?",
+               provider, start.date().isoformat(), last.isoformat())
+
+
+def check_days(provider, start, minutes):
+    require(not blocked(provider, start, minutes), 409)
 
 
 @bp.post("/availability")
@@ -716,20 +835,13 @@ def choose(c):
     )
     start = datetime.fromisoformat(offer["start"])
     check_days(uid, start, offer["minutes"])
-    end = start + timedelta(minutes=offer["minutes"])
     require(start > datetime.now(), 409)
-    for r in sql(
-        """SELECT i.* FROM inbox i JOIN cases c ON c.id=i.ticket WHERE i.recipient=c.assigned
-            AND (assigned=? OR pet=?) AND c.status IN ('scheduled','ongoing','performed')""",
-        uid,
-        c["pet"],
-    ):
-        other = datetime.fromisoformat(r["start"])
-        require(other >= end or other + timedelta(minutes=r["minutes"]) <= start, 409)
-    for r in sql("SELECT recipient FROM inbox WHERE ticket=? AND recipient!=?", key, uid):
+    require(uid in providers("service", c["category"], c, c["lat"], c["lon"], uid), 409)
+    check_booking(c, uid, start, offer["minutes"])
+    for r in sql("SELECT recipient FROM inbox WHERE ticket=? AND recipient!=? AND status!='declined'", key, uid):
         notify(r[0], key, "Request closed")
     sql(
-        "UPDATE inbox SET status=CASE WHEN recipient=? THEN 'confirmed' ELSE 'closed' END WHERE ticket=?",
+        "UPDATE inbox SET status=CASE WHEN recipient=? THEN 'confirmed' ELSE 'closed' END WHERE ticket=? AND status!='declined'",
         uid,
         key,
     )
@@ -763,13 +875,36 @@ def update(key):
             state = "pending"
     elif action == "message":
         require(note)
+        if not own and c["kind"] == "resource":
+            sql("UPDATE inbox SET status='responded' WHERE ticket=? AND recipient=?", key, g.uid)
+        if not own and c["parent"]:
+            log(c["parent"], "Another hospital responded to the coordination request")
         if not own and c["category"] == "Medicine" and field("reply"):
             require(
                 field("reply") in ("Available", "Unavailable", "Prescription clarification", "Referral")
             )
             estimate = f" / estimated INR {number('estimate',0)}" if field("estimate") else ""
             note = field("reply") + estimate + " - " + note
-    elif own and action == "cancel" and state in ("pending", "accepted"):
+    elif service and state == "scheduled" and primary and action == "propose":
+        note = future()
+        minutes = one("SELECT minutes FROM inbox WHERE ticket=? AND recipient=?", key, g.uid)[0]
+        check_days(g.uid, datetime.fromisoformat(note), minutes)
+        check_booking(c, g.uid, datetime.fromisoformat(note), minutes)
+        sql("UPDATE cases SET proposal=? WHERE id=?", note, key)
+    elif service and state == "scheduled" and own and action == "reschedule":
+        note = future()
+        require(c["proposal"] == note, 409)
+        uid = c["assigned"]
+        require(one("SELECT 1 FROM users WHERE id=? AND verified AND state='approved'", uid), 409)
+        minutes = one("SELECT minutes FROM inbox WHERE ticket=? AND recipient=?", key, uid)[0]
+        check_days(uid, datetime.fromisoformat(note), minutes)
+        check_booking(c, uid, datetime.fromisoformat(note), minutes)
+        sql("UPDATE inbox SET start=? WHERE ticket=? AND recipient=?", note, key, uid)
+        sql("UPDATE cases SET proposal=NULL WHERE id=?", key)
+    elif (own or primary) and action == "cancel" and (
+        state in ("pending", "accepted", "scheduled") or (own and c["donation"] and state == "performed")
+    ):
+        release_booking(key)
         state = "cancelled"
         if c["donation"]:
             sql("UPDATE requests SET status='cancelled' WHERE id=? AND status='open'", c["donation"])
@@ -786,7 +921,8 @@ def update(key):
         start = c["preferred"] if action == "accept" else future()
         price = item["price"] if action == "accept" else number("price", 0)
         require(start and start > datetime.now().isoformat(), 409)
-        check_days(g.uid, datetime.fromisoformat(start), item["minutes"])
+        require(service_available(g.uid, c["category"], start), 409)
+        require(g.uid in providers("service", c["category"], c, c["lat"], c["lon"], g.uid), 409)
         note = f"{start} / INR {price} " + note
         sql(
             "UPDATE inbox SET status='offered',price=?,start=?,minutes=? WHERE ticket=? AND recipient=?",
@@ -800,6 +936,10 @@ def update(key):
         note = choose(c)
         state = "scheduled"
     elif not own and c["kind"] == "medical" and state == "pending" and action == "accept":
+        for other in rows("SELECT recipient FROM inbox WHERE ticket=? AND recipient!=? AND status='pending'", key, g.uid):
+            notify(other[0], key, "Another hospital accepted this case")
+        if c["category"] == "Emergency":
+            require(g.user["emergency"], 409)
         sql("UPDATE cases SET assigned=? WHERE id=?", g.uid, key)
         sql(
             "UPDATE inbox SET status=CASE WHEN recipient=? THEN 'accepted' ELSE 'closed' END WHERE ticket=? AND status!='declined'",
@@ -807,7 +947,7 @@ def update(key):
             key,
         )
         state = "accepted"
-    elif primary and action == "schedule" and state == "accepted":
+    elif primary and not service and action == "schedule" and state in ("accepted", "scheduled"):
         note = schedule(c)
         state = "scheduled"
     elif primary and action == "start" and state in ("accepted", "scheduled"):
@@ -822,8 +962,12 @@ def update(key):
             note += " | Veterinary authorization recorded by hospital for " + vet[0]
         state = "performed" if service else "completed"
         if c["donation"]:
-            sql("UPDATE requests SET status='fulfilled' WHERE id=?", c["donation"])
-    elif own and action == "complete" and (state == "performed" or c["kind"] == "resource"):
+            if one("SELECT 1 FROM responses WHERE request_id=? AND verified_by=? AND status='offered'",
+                   c["donation"], g.uid):
+                state = "performed"
+            else:
+                sql("UPDATE requests SET status='fulfilled' WHERE id=?", c["donation"])
+    elif own and action == "complete" and ((state == "performed" and service) or c["kind"] == "resource"):
         state = "completed"
         if c["parent"]:
             log(c["parent"], "Hospital coordination completed")
@@ -837,7 +981,9 @@ def update(key):
     else:
         abort(409)
     sql("UPDATE cases SET status=? WHERE id=?", state, key)
-    log(key, action + " - " + state + " " + note)
+    log(key, action + " - " + state + " " + note, c["status"])
+    if action in ("choose", "schedule", "reschedule"):
+        send_reminders()
     return save("/care" if action == "decline" else request.path)
 
 
@@ -875,9 +1021,13 @@ def detail(key):
         resources=rows("SELECT name FROM categories WHERE kind='resource'"),
         offers=(
             rows(
-                """SELECT r.*,d.blood,d.pet_type,d.name FROM responses r JOIN dogs d ON d.id=r.dog_id
-                WHERE r.request_id=? AND d.available AND d.vet_cleared AND NOT d.archived""",
-                c["donation"],
+                """SELECT r.*,d.blood,d.pet_type,d.name,reg.km FROM responses r JOIN dogs d ON d.id=r.dog_id
+                JOIN requests b ON b.id=r.request_id JOIN users u ON u.id=d.user_id
+                LEFT JOIN registry reg ON reg.pet=d.id AND reg.hospital=?
+                WHERE r.request_id=? AND d.available AND d.vet_cleared AND NOT d.archived
+                AND u.state='approved' AND lower(d.blood)=lower(b.blood) AND lower(d.pet_type)=lower(b.pet_type)
+                ORDER BY reg.km IS NULL,reg.km""",
+                g.uid, c["donation"],
             )
             if c["assigned"] == g.uid
             else []
@@ -945,18 +1095,19 @@ def center():
             "admin.html",
             users=rows("SELECT * FROM users WHERE role!='admin' ORDER BY state='pending' DESC,id DESC"),
         )
-    if g.user["state"] != "approved":
+    if g.user["state"] != "approved" or (kind != "owner" and not g.user["verified"]):
         return render_template("pending.html")
     queue = rows(
-        """SELECT c.id,c.author,c.category,c.created,c.assigned,c.preferred,c.rating,c.review,
-        CASE WHEN i.status IN ('declined','closed','offered') AND c.status='pending' THEN i.status
+        """SELECT c.id,c.author,c.category,c.created,c.assigned,c.preferred,
+        CASE WHEN assigned=i.recipient OR c.author=? THEN c.rating END rating,
+        CASE WHEN assigned=i.recipient OR c.author=? THEN c.review END review,
+        CASE WHEN i.status IN ('declined','closed','offered','responded') AND c.status='pending' THEN i.status
              WHEN i.status IN ('closed','declined') THEN i.status ELSE c.status END status,
-        i.price,i.start,cat.kind,d.name pet FROM cases c JOIN categories cat ON cat.name=c.category
+        i.price,coalesce(i.start,booked.start) start,cat.kind,d.name pet FROM cases c JOIN categories cat ON cat.name=c.category
+        LEFT JOIN inbox booked ON booked.ticket=c.id AND booked.recipient=c.assigned AND c.author=?
         LEFT JOIN inbox i ON i.ticket=c.id AND i.recipient=? LEFT JOIN dogs d ON d.id=c.pet
         WHERE author=? OR i.recipient=? ORDER BY c.category='Emergency' DESC,c.id DESC""",
-        uid,
-        uid,
-        uid,
+        uid, uid, uid, uid, uid, uid,
     )
     directory = rows(
         """SELECT d.id,d.name,d.breed,d.age,d.pet_type,d.registered,d.available,d.vet_cleared,
@@ -1015,13 +1166,13 @@ def center():
             uid,
         ),
         appts=rows(
-            "SELECT a.*,d.name dog FROM appointments a JOIN dogs d ON d.id=a.dog_id WHERE a.user_id=? ORDER BY day,slot",
+            "SELECT a.*,d.name dog FROM appointments a JOIN dogs d ON d.id=a.dog_id WHERE a.cancelled=0 AND a.user_id=? ORDER BY day,slot",
             uid,
         ),
         listings=rows(
             """SELECT l.*,u.name,u.credentials,u.description bio,u.hours,u.area,u.photo IS NOT NULL photo,
             u.portfolio IS NOT NULL portfolio,(SELECT avg(rating) FROM cases WHERE assigned=u.id) score
-            FROM listings l JOIN users u ON l.account=u.id WHERE (u.state='approved' AND enabled AND ?='owner') OR u.id=?""",
+            FROM listings l JOIN users u ON l.account=u.id WHERE (u.state='approved' AND u.verified AND enabled AND ?='owner') OR u.id=?""",
             kind,
             uid,
         ),
@@ -1051,17 +1202,21 @@ def invite(response):
         """SELECT c.id,d.name,d.user_id FROM responses r JOIN dogs d ON d.id=r.dog_id
         JOIN requests b ON b.id=r.request_id JOIN cases c ON c.donation=b.id
         WHERE r.id=? AND c.assigned=? AND r.status='offered' AND b.status='open'
+        AND EXISTS(SELECT 1 FROM users WHERE id=d.user_id AND state='approved')
         AND d.available AND d.vet_cleared AND NOT d.archived
         AND lower(d.pet_type)=lower(b.pet_type) AND lower(d.blood)=lower(b.blood)""",
         response,
         g.uid,
     )
     require(r, 403)
+    if one("SELECT 1 FROM notices WHERE account=? AND dedupe=?", r["user_id"], f"invite/{response}"):
+        return save(f"/case/{r['id']}")
     notify(
         r["user_id"],
         r["id"],
         f"Donation enquiry for {r['name']}. Please call {g.user['name']} at {g.user['phone']} for screening.",
     )
+    sql("UPDATE notices SET kind='donation',dedupe=? WHERE id=last_insert_rowid()", f"invite/{response}")
     log(r["id"], "Donor invited to contact the hospital")
     return save("/case/" + str(r["id"]))
 
@@ -1073,7 +1228,8 @@ def screen(response):
         """SELECT c.id,d.available,d.vet_cleared,d.archived,d.pet_type,d.blood,
         b.pet_type species,b.blood needed FROM responses r JOIN dogs d ON d.id=r.dog_id
         JOIN requests b ON b.id=r.request_id JOIN cases c ON c.donation=b.id
-        WHERE r.id=? AND c.assigned=? AND r.status='offered' AND b.status='open'""",
+        WHERE r.id=? AND c.assigned=? AND r.status='offered' AND b.status='open'
+        AND EXISTS(SELECT 1 FROM users WHERE id=d.user_id AND state='approved')""",
         response,
         g.uid,
     )
@@ -1087,6 +1243,6 @@ def screen(response):
         and r["blood"].casefold() == r["needed"].casefold(),
         403,
     )
-    sql("UPDATE responses SET verified_by=? WHERE id=?", g.uid, response)
+    require(sql("UPDATE responses SET verified_by=? WHERE id=? AND verified_by IS NULL", g.uid, response).rowcount, 409)
     log(r["id"], "Veterinary compatibility verification recorded")
     return save("/case/" + str(r["id"]))
