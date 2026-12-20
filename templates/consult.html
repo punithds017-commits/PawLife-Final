@@ -33,7 +33,7 @@
 {% if not service and selected not in ['Blood','Medicine','Emergency'] %}
 <label>Hospital<select name="target"><option value="">Nearby hospitals</option>{% for h in clinics %}<option value="{{ h.id }}">{{ h.name }}</option>{% endfor %}</select></label>
 <details><summary>View clinicians and open slots</summary>{% for h in clinics %}<h3>{{ h.name }}</h3>{{ h.phone }} {{ h.address }} {{ h.hours }} {{ h.description }}
-{% for v in visits if v.hospital==h.id %}<p>{{ v.name }} &middot; {{ v.specialty }} &middot; {{ v.start or "Ask hospital for times" }}</p>{% endfor %}{% else %}No hospitals associated yet.{% endfor %}</details>{% endif %}
+{% for v in visits if v.hospital==h.id %}<p>{{ v.name }} &middot; {{ v.specialty }} &middot; {{ v.species or 'Ask about species coverage' }} &middot; {{ v.start or "Ask hospital for times" }}</p>{% endfor %}{% else %}No hospitals associated yet.{% endfor %}</details>{% endif %}
 <label>Preferred local time<input type="datetime-local" name="start" {{ 'required' if service }}></label>
 <details><summary>Change location (defaults to pet or profile)</summary>{% include 'location.html' %}</details>
 <label>Prescription or supporting image<input type="file" name="attachment" accept="image/jpeg,image/png,image/webp" {{ 'required' if selected=='Medicine' }}></label>
@@ -59,15 +59,29 @@
 <label><input type="checkbox" name="donors" {{ 'checked' if request.args.donors }}>Available potential donors only</label><button class="btn">Search registry</button></form>
 {% for p in filtered %}<p><a href="/pet/{{ p.id }}">{{ p.name }}</a> &middot; {{ p.pet_type }} {{ p.breed }} {{ p.age }} yr {{ p.area or '' }} {{ p.blood or '' }} &middot; {{ 'Clinical patient' if p.patient else 'Nearby' }}</p>{% endfor %}
 <h2 id="stock">Blood availability</h2>
+<details class="card"><summary>Hospital blood units</summary>
+<p>Record decisions made by qualified veterinary staff. Matching labels alone never establish compatibility.</p>
+<form method="post" action="/blood-units">{% include 'token.html' %}
+{% for k in ['unit','species','blood','component','collected','expires'] %}<label>{{ k|title }}<input required name="{{ k }}" type="{{ 'date' if k in ['collected','expires'] else 'text' }}"></label>{% endfor %}
+<button class="btn">Record in quarantine</button></form>
+{% for u in units %}<p>{{ u.unit }} &middot; {{ u.species }} {{ u.blood }} &middot; {{ u.component }} &middot; {{ u.state }} &middot; {{ 'Expired' if u.expires<=today else 'Expires' }} {{ u.expires }}</p>
+{% if u.state in ['Quarantine','Screened'] %}<form method="post" action="/blood-units">{% include 'token.html' %}<input type="hidden" name="id" value="{{ u.id }}">
+{% if u.expires>today %}{% if u.state=='Screened' %}<label>Assigned blood case number<input name="ticket" type="number"></label>{% endif %}
+<label class="check"><input type="checkbox" name="checked">Veterinary screening complete{% if u.state=='Screened' %}, recipient testing and crossmatch approved{% endif %}</label>
+<button class="btn" name="state" value="{{ 'Screened' if u.state=='Quarantine' else 'Issued' }}">{{ 'Record screening' if u.state=='Quarantine' else 'Record issue' }}</button>{% endif %}
+<button class="btn alt" name="state" value="Discarded">Discard</button></form>{% endif %}{% endfor %}</details>
 <p>Hospital reports can change. Call to confirm availability and arrange veterinary testing.</p>
 <details><summary>Update our report</summary><form class="card" method="post" action="/stock">{% include 'token.html' %}
 <label>Species<input name="species" required></label><label>Blood group<input name="blood" required></label>
 <label>Availability and quantity<input name="availability" required></label><button class="btn">Publish to hospitals</button></form></details>
 {% for b in stock %}<p>{{ b.name }} &middot; {{ b.phone }} &middot; {{ b.species }} {{ b.blood }} &middot; {{ b.availability }} &middot; {{ b.reported }} UTC</p>{% endfor %}
+<details class="card"><summary>Equipment and maintenance</summary>
+<form action="/equipment" method="post">{% include 'token.html' %}<label>Equipment<input required name="name"></label><label>Serial / asset ID<input required name="serial"></label><label>Service due<input type="date" name="due" required></label><button class="btn">Register asset</button></form>
+{% for e in equipment %}<form class="actions" action="/equipment" method="post">{% include 'token.html' %}<input type="hidden" name="asset" value="{{ e.id }}">{{ e.name }} &middot; {{ e.serial }}<label>Service due<input required type="date" name="due" value="{{ e.service_due }}"></label><select aria-label="Condition" name="state">{% for status in ['Available','Maintenance','Retired'] %}<option {{ 'selected' if status==e.state }}>{{ status }}</option>{% endfor %}</select><button class="btn">Update asset</button></form>{% endfor %}</details>
 <h2>Veterinarians & appointments</h2>
-<form class="card" method="post" action="/staff">{% include 'token.html' %}{% for k in ['name','specialty','hours'] %}<label>{{ k|title }}<input required name="{{ k }}"></label>{% endfor %}<button class="btn">Add veterinarian</button></form>
+<form class="card" method="post" action="/staff">{% include 'token.html' %}{% for k in ['name','specialty','hours'] %}<label>{{ k|title }}<input required name="{{ k }}"></label>{% endfor %}<label>Species covered (comma separated)<input name="species"></label><button class="btn">Add veterinarian</button></form>
 {% for v in doctors %}<section class="card"><h3>{{ v.name }} &middot; {{ v.specialty }} &middot; {{ v.hours }}</h3>
-<details><summary>Edit veterinarian</summary><form method="post" action="/staff">{% include 'token.html' %}<input type="hidden" name="doctor" value="{{ v.id }}">{% for k in ['name','specialty','hours'] %}<label>{{ k|title }}<input required name="{{ k }}" value="{{ v[k] }}"></label>{% endfor %}<button class="btn">Update</button></form></details>
+<details><summary>Edit veterinarian</summary><form method="post" action="/staff">{% include 'token.html' %}<input type="hidden" name="doctor" value="{{ v.id }}">{% for k in ['name','specialty','hours'] %}<label>{{ k|title }}<input required name="{{ k }}" value="{{ v[k] }}"></label>{% endfor %}<label>Species covered<input name="species" value="{{ v.species or '' }}"></label><button class="btn">Update</button></form></details>
 <form action="/staff" method="post">{% include 'token.html' %}<input type="hidden" name="doctor" value="{{ v.id }}"><button class="btn alt">{{ 'Deactivate' if v.active else 'Activate' }}</button></form>
 {% if v.active %}<form method="post" action="/staff">{% include 'token.html' %}<input type="hidden" name="doctor" value="{{ v.id }}"><input type="datetime-local" required name="start"><button class="btn">Add slot</button></form>{% endif %}</section>{% endfor %}
 {% for s in slots %}<p>{{ s.name }} {{ s.start }} &middot; {{ 'Booked #'+s.ticket|string if s.ticket else 'Open' }}</p>{% endfor %}

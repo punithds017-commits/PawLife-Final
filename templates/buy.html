@@ -1,0 +1,5 @@
+<form method="post" class="actions" action="/cart/add/{{ p.id }}">{% include 'token.html' %}
+{% if p.stock==0 or (p.expires and p.expires<=today_store) %}Unavailable{% else %}
+{% if p.stock==none %}<small>Demo listing &middot; Stock untracked</small>{% endif %}{% if p.stock!=none %}<small>{{ p.stock }} available</small>{% endif %}<button class="btn">Add to cart</button>
+{% if request.endpoint=='store.product' %}<button class="btn alt" name="action" value="buy">Buy now</button>{% endif %}{% endif %}
+{% if g.user %}<button name="action" value="favorite" class="btn alt">Toggle wishlist</button>{% endif %}</form>

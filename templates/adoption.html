@@ -1,0 +1,15 @@
+{% extends 'base.html' %}{% block body %}
+<h1>Adoption</h1><p>Listings require administrator review. A match opens a discussion. It does not transfer ownership, documents or medical records.</p>
+<details class="card"><summary>Submit a pet for review</summary>
+<form method="post">{% include 'token.html' %}<label>Pet<select name="pet" required>{% for d in pets %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></label>
+<label>Public description and care needs<textarea name="description" required></textarea></label>
+<label class="check"><input type="checkbox" required name="consent">I have authority to rehome this animal and share this description, name and species with registered owners.</label>
+<button class="btn" name="action" value="submit">Request review</button></form></details>
+{% for a in submissions if a.applicant==g.uid %}<p>Application #{{ a.id }} &middot; {{ a.state }} &middot; Listing {{ a.listing_state }}</p>{% endfor %}
+{% for a in listings %}<section class="card"><h2>{{ a.name }} &middot; {{ a.pet_type }}</h2><span class="tag">{{ a.state }}</span><p>{{ a.description }}</p>
+{% if a.owner==g.uid %}
+{% for b in submissions if b.placement==a.id %}<form method="post">{% include 'token.html' %}<input type="hidden" name="placement" value="{{ a.id }}"><input type="hidden" name="application" value="{{ b.id }}">Application #{{ b.id }} &middot; {{ b.message }} &middot; {{ b.state }}
+{% if a.state=='Published' %}<button class="btn" name="action" value="select">Select for discussion</button>{% endif %}</form>{% endfor %}
+{% if a.state in ['Published','Review'] %}<form method="post">{% include 'token.html' %}<input type="hidden" name="placement" value="{{ a.id }}"><button class="btn alt" name="action" value="close">Withdraw</button></form>{% endif %}
+{% elif not submissions|selectattr('placement','eq',a.id)|list %}<form method="post">{% include 'token.html' %}<input type="hidden" name="placement" value="{{ a.id }}"><label>Message and preferred contact for the owner<textarea name="message" required></textarea></label><button class="btn" name="action" value="apply">Apply</button></form>{% endif %}</section>
+{% else %}<p>No adoption listings yet.</p>{% endfor %}{% endblock %}

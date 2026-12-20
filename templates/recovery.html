@@ -1,0 +1,8 @@
+{% extends 'base.html' %}{% block body %}
+<h1>{{ 'Choose a new password' if reset else 'Recover your account' }}</h1>
+{% if enabled or reset %}<form class="card" method="post">{% include 'token.html' %}
+{% if reset %}<input type="hidden" name="token" id="ticket"><label>New password<input type="password" name="password" autocomplete="new-password" minlength="10" maxlength="256" required></label>
+<script>document.getElementById('ticket').value=location.hash.slice(1);history.replaceState(null,'','/reset')</script>
+{% else %}<label>Account email<input required type="email" name="email" autocomplete="email"></label>{% endif %}
+<button class="btn">{{ 'Save password' if reset else 'Email reset link' }}</button></form>
+{% else %}<p>Email recovery is unavailable until the operator configures delivery.</p>{% endif %}<a href="/login">Back to login</a>{% endblock %}

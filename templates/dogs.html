@@ -51,12 +51,12 @@
 <h2 style="margin-top:28px;">{{ 'Edit' if edit_pet else 'Add' }} a pet</h2>
 <form method="post" action="{{ url_for('edit_pet', pet_id=edit_pet.id) if edit_pet else url_for('dogs') }}" enctype="multipart/form-data" class="card narrow"><input type="hidden" name="csrf" value="{{ csrf_token }}">
   <label>Species<input name="pet_type" list="pet-types" placeholder="e.g. Dog, Cat, Horse" required value="{{ edit_pet.pet_type if edit_pet else '' }}"></label>
-  <datalist id="pet-types">{% for type in pet_types %}<option value="{{ type }}">{% endfor %}</datalist>
+  <datalist id="breed-options">{% for b in breeds %}<option value="{{ b.name }}">{{ b.species }}</option>{% endfor %}</datalist><datalist id="pet-types">{% for type in pet_types %}<option value="{{ type }}">{% endfor %}</datalist>
   <label>Name<input name="name" required value="{{ edit_pet.name if edit_pet else '' }}"></label>
-  <label>Breed<input name="breed" required value="{{ edit_pet.breed if edit_pet else '' }}"></label>
+  <label>Breed<input name="breed" list="breed-options" required value="{{ edit_pet.breed if edit_pet else '' }}"></label>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
     <label>Age (years)<input name="age" type="number" min="0" max="100" required value="{{ edit_pet.age if edit_pet else '' }}"></label>
-    <label>Weight (kg)<input name="weight" type="number" step="0.1" min="0.1" required value="{{ edit_pet.weight if edit_pet else '' }}"></label>
+    <label>Weight (kg)<input name="weight" type="number" step="0.0001" min="0.0001" required value="{{ edit_pet.weight if edit_pet else '' }}"></label>
   </div>
   <label>Blood type<input id="pet-blood" name="blood" list="blood-types" required value="{{ edit_pet.blood if edit_pet else '' }}" placeholder="Select or enter type"></label>
   <datalist id="blood-types"></datalist>
@@ -86,7 +86,7 @@
       option.value = type;
       return option;
     }));
-    bloodInput.placeholder = types.length ? 'Select or enter a listed type' : 'Enter the type recorded by your veterinarian';
+    bloodInput.placeholder = types.length ? 'Select or enter a listed type' : 'Veterinary record or Unknown';
   }
   speciesInput.addEventListener('input', updateBloodTypes);
   updateBloodTypes();

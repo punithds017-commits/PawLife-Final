@@ -1,44 +1,13 @@
 {% extends "base.html" %}{% block body %}
-<section class="hero">
-  <div class="hero-copy">
-    <span class="eyebrow">Pet care that feels joyful</span>
-    <h1>Happy paws, healthy hearts, and a little sparkle for every pet.</h1>
-    <p>Register companion and farm animals, connect over blood donation requests, book a quick vet consult, and shop for playful essentials in one cheerful place.</p>
-    <div class="cta-row">
-      <a class="btn" href="{{ url_for('register') }}">Register your pet</a>
-      <a class="btn alt" href="{{ url_for('blood_requests') }}">See blood requests</a>
-    </div>
-    <div class="stat-row">
-      <div><strong>2.4k+</strong><span>happy families</span></div>
-      <div><strong>90 min</strong><span>average response</span></div>
-      <div><strong>24/7</strong><span>pet care support</span></div>
-    </div>
-  </div>
-  <div class="hero-media">
-    <div class="photo-card photo-card-lg" style="background-image:url('https://images.unsplash.com/photo-1517849845537-4d257902454a?auto=format&fit=crop&w=900&q=80');"></div>
-    <div class="photo-stack">
-      <div class="photo-card" style="background-image:url('https://images.unsplash.com/photo-1533738363-b7f9aef128ce?auto=format&fit=crop&w=800&q=80');"></div>
-      <div class="photo-card" style="background-image:url('https://images.unsplash.com/photo-1583337130417-3346a1be7dee?auto=format&fit=crop&w=800&q=80');"></div>
-    </div>
-  </div>
-</section>
-
-<section class="feature-strip">
-  <div class="feature-box">
-    <span>🐶</span>
-    <div><h3>Donor matching</h3><p>Find eligible donors for urgent blood needs.</p></div>
-  </div>
-  <div class="feature-box">
-    <span>🐱</span>
-    <div><h3>Cat essentials</h3><p>Everything playful, healthy and cozy for cats.</p></div>
-  </div>
-  <div class="feature-box">
-    <span>🩺</span>
-    <div><h3>Vet consults</h3><p>Book check-ins and keep records in one place.</p></div>
-  </div>
-</section>
-
-<h2>Open requests</h2>
-{% for r in reqs %}<div class="card request-card"><b>{{ r['pet_type'] or 'Dog' }} · {{ r['blood'] }}</b> <span class="tag {{ 'red' if r['urgency']=='Urgent' }}">{{ r['urgency'] }}</span><br>{{ r['clinic'] }}, {{ r['city'] }}</div>
-{% else %}<p class="muted">No open requests right now.</p>{% endfor %}
+<section class="welcome">
+<div><span class="eyebrow">PawLife &nbsp; / &nbsp; Animal care</span>
+<h1>Every species.<br><em>One family.</em></h1>
+<p>Find everyday supplies, connect with nearby veterinary teams and keep each animal&#39;s care in one place.</p>
+<div class="actions"><a class="btn" href="/shop">Explore the shop &rarr;</a><a class="btn alt" href="{{ '/care' if g.user else '/register' }}">{{ 'Find care' if g.user else 'Join PawLife' }}</a></div></div>
+<img src="/static/family.png" width="1536" height="1024" alt="A budgie, rabbit, golden retriever and cat together"></section>
+<section class="tiles">{% for title,subtitle,url in [('Veterinary care','Consultations and checkups','/care?category=General'),('Blood network',open_count|string ~ ' open requests','/requests'),('Vaccinations','Plan a visit','/care?category=Vaccination'),('Pet services','Grooming and boarding','/care?category=Grooming')] %}
+<a class="card" href="{{ url }}"><strong>{{ title }} &nearr;</strong><br>{{ subtitle }}</a>{% endfor %}</section>
+<h2>Shop by animal</h2><div class="actions">{% for animal in animals %}<a class="tag" href="{{ url_for('shop',species=animal) }}">{{ animal }}</a>{% else %}No species-specific items yet.{% endfor %}</div>
+<h2>New arrivals</h2>{% include 'products.html' %}
+<h2>How PawLife works</h2><div class="card"><details><summary>How do I find local care?</summary><p>Create an owner account, add a pet and set your coordinates. Open Care to see matching hospitals and request a visit.</p></details><details><summary>How can my animal help a blood donor network?</summary><p>Record availability and veterinary clearance on the pet profile. Veterinary testing is still required before donation.</p></details><details><summary>What should I do in an emergency?</summary><p>Call emergency veterinary services directly. A <a href="/care?category=Emergency">care request</a> does not guarantee assistance.</p></details></div>
 {% endblock %}

@@ -6,6 +6,9 @@ from werkzeug.security import generate_password_hash, check_password_hash
 import secrets
 import config
 import network as net
+import platform_data
+import storefront
+import recovery
 from flask import abort
 
 app = Flask(__name__)
@@ -13,7 +16,6 @@ app.secret_key = config.SECRET_KEY if config.SECRET_KEY not in ("", "change-me-i
 app.config.update(SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.getenv("HTTPS_ONLY")=="1",
                   RADIUS_KM=float(os.getenv("HOSPITAL_RADIUS_KM","10")))
 DB = os.path.abspath(os.path.join(app.root_path, os.getenv("PAWLIFE_DB") or "pawlife.db"))
-PET_TYPES = ["Dog", "Cat", "Horse", "Cattle", "Sheep", "Goat", "Pig", "Rabbit", "Chicken", "Duck", "Other domestic animal"]
 CANINE_BLOOD_TYPES = ["DEA 1.1 negative", "DEA 1.1 positive", "Unknown"]
 FELINE_BLOOD_TYPES = ["A", "B", "AB", "Unknown"]
 POINTS_PER_DONATION = 50
@@ -65,7 +67,7 @@ def close_db(_):
 def init_db():
     con = sqlite3.connect(DB, timeout=15)
     if con.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone() and not any(
-        row[1] == "read_at" for row in con.execute("PRAGMA table_info(notices)")
+        row[1] == "saving" for row in con.execute("PRAGMA table_info(orders)")
     ):
         backup = sqlite3.connect(f"{DB}.{secrets.token_hex(8)}.bak")
         try:
@@ -102,9 +104,14 @@ def init_db():
     con.executescript(SCHEMA)
     net.migrate(con, app.config["RADIUS_KM"])
     existing = {row[0] for row in con.execute("SELECT name FROM products").fetchall()}
-    for product in SEED:
+    demo = os.getenv("PAWLIFE_DEMO","1")=="1" and os.getenv("RAZORPAY_MODE","test")!="live"
+    for product in (SEED if demo else []):
         if product[0] not in existing:
             con.execute("INSERT INTO products(name,category,price,info,rx,image) VALUES(?,?,?,?,?,?)", product)
+    platform_data.migrate(con)
+    if not demo:
+        con.executemany("UPDATE products SET active=0 WHERE name=? AND stock IS NULL",
+                        [(p[0],) for p in SEED])
     con.commit(); con.close()
 
 @app.after_request
@@ -116,6 +123,8 @@ def private_pages(response):
 
 @app.before_request
 def load_user():
+    if request.endpoint == "store.webhook":
+        return
     if request.method == "POST" and request.blueprint != "ai":
         if not session.get("csrf") or request.form.get("csrf") != session["csrf"]:
             abort(403)
@@ -131,7 +140,7 @@ def load_user():
         g.user = None
     g.uid = g.user["id"] if g.user else None
     if g.user and g.user["role"]!="owner" and request.blueprint!="network" and request.endpoint not in (
-            "dashboard","static","logout","home","login"):
+            "dashboard","static","logout","home","login","store.manage","store.fulfill"):
         abort(403)
 
 def login_required(f):
@@ -154,7 +163,7 @@ def valid_blood_type(pet_type, blood):
         return normalized_blood in {value.casefold() for value in CANINE_BLOOD_TYPES}
     if normalized_type == "cat":
         return normalized_blood in {value.casefold() for value in FELINE_BLOOD_TYPES}
-    return bool(normalized_blood) and normalized_blood != "unknown"
+    return bool(normalized_blood)
 
 def blood_matches(donor, request_row):
     donor_type, request_type = donor["pet_type"].strip().casefold(), request_row["pet_type"].strip().casefold()
@@ -165,12 +174,11 @@ def blood_matches(donor, request_row):
 def home():
     if g.user:
         return redirect(url_for("dashboard"))
-    return redirect(url_for("login"))
+    return landing()
 
 @app.route("/landing")
 def landing():
-    reqs = db().execute("SELECT * FROM requests WHERE status='open' ORDER BY id DESC").fetchall()
-    return render_template("home.html", reqs=reqs)
+    return storefront.landing()
 
 @app.route("/dashboard")
 @login_required
@@ -206,6 +214,7 @@ def register():
                 (f["name"].strip(),f["email"].strip().lower(),generate_password_hash(f["password"]),role,
                  "approved" if role=="owner" else "pending")).lastrowid
             net.profile(uid,role)
+            if role == "owner": storefront.merge(uid)
             db().commit()
             session.clear()
             session["uid"] = uid
@@ -222,9 +231,11 @@ def login():
         u = db().execute("SELECT * FROM users WHERE email=?", (request.form["email"].strip().lower(),)).fetchone()
         if u and check_password_hash(u["pw"], request.form["password"]):
             if u["state"]=="suspended": abort(403)
-            cart = session.get("cart", {})
+            if u["role"] == "owner":
+                storefront.merge(u["id"])
+                db().commit()
             session.clear()
-            session.update(epoch=u["epoch"],cart=cart)
+            session.update(epoch=u["epoch"])
             session["uid"] = u["id"]; return redirect(url_for("dashboard"))
         flash("Email or password is wrong.")
     return render_template("auth.html", mode="login")
@@ -242,7 +253,7 @@ def dogs():
         name, breed, blood = f.get("name", "").strip(), f.get("breed", "").strip(), f.get("blood", "").strip()[:100]
         try:
             age, weight = int(f["age"]), float(f["weight"])
-            if not pet_type or not name or not breed or not 0 <= age <= 200 or not 0 < weight < 100000 or not valid_blood_type(pet_type, blood):
+            if not storefront.allowed_species(pet_type) or not name or not breed or not 0 <= age <= 200 or not 0 < weight < 100000 or not valid_blood_type(pet_type, blood):
                 raise ValueError
             donation_date = f.get("last_donation") or None
             if donation_date:
@@ -257,7 +268,7 @@ def dogs():
         db().commit(); flash(f"{pet_type} added."); return redirect(url_for("dogs"))
     rows = db().execute("SELECT * FROM dogs WHERE archived=0 AND user_id=?", (g.user["id"],)).fetchall()
     return render_template("dogs.html", dogs=[(d, eligibility(d), potential_donor(d)) for d in rows],
-                           pet_types=PET_TYPES, canine_blood=CANINE_BLOOD_TYPES, feline_blood=FELINE_BLOOD_TYPES)
+                           pet_types=storefront.species(), animal_groups=dict(net.rows("SELECT name,family FROM species WHERE active")), breeds=net.rows("SELECT * FROM breeds WHERE active"), canine_blood=CANINE_BLOOD_TYPES, feline_blood=FELINE_BLOOD_TYPES)
 
 @app.post("/dogs/<int:pet_id>/delete")
 @login_required
@@ -290,7 +301,7 @@ def edit_pet(pet_id):
             age = int(f.get("age", pet["age"]))
             weight = float(f.get("weight", pet["weight"]))
             blood = f.get("blood", pet["blood"]).strip()[:100]
-            if not pet_type or not name or not breed or not 0 <= age <= 200 or not 0 < weight < 100000 or not valid_blood_type(pet_type, blood):
+            if not storefront.allowed_species(pet_type) or not name or not breed or not 0 <= age <= 200 or not 0 < weight < 100000 or not valid_blood_type(pet_type, blood):
                 raise ValueError
             donation_date = f.get("last_donation") or None
             if donation_date:
@@ -307,7 +318,7 @@ def edit_pet(pet_id):
         db().commit(); flash(f"{name} updated."); return redirect(url_for("dogs"))
     return render_template("dogs.html", dogs=[(d, eligibility(d), potential_donor(d))
                                               for d in db().execute("SELECT * FROM dogs WHERE archived=0 AND user_id=?", (g.user["id"],)).fetchall()],
-                           pet_types=PET_TYPES, canine_blood=CANINE_BLOOD_TYPES, feline_blood=FELINE_BLOOD_TYPES,
+                           pet_types=storefront.species(), animal_groups=dict(net.rows("SELECT name,family FROM species WHERE active")), breeds=net.rows("SELECT * FROM breeds WHERE active"), canine_blood=CANINE_BLOOD_TYPES, feline_blood=FELINE_BLOOD_TYPES,
                            edit_pet=dict(pet))
 
 
@@ -321,7 +332,7 @@ def blood_requests():
         matches = [d for d in mine if d["user_id"]!=r["user_id"] and potential_donor(d) and blood_matches(d, r)]
         resp = db().execute("SELECT responses.*, dogs.name dog, dogs.user_id owner FROM responses JOIN dogs ON dogs.id=dog_id WHERE request_id=?", (r["id"],)).fetchall()
         out.append((r, matches, resp))
-    return render_template("requests.html", items=out, pet_types=PET_TYPES,
+    return render_template("requests.html", items=out, pet_types=storefront.species(), animal_groups=dict(net.rows("SELECT name,family FROM species WHERE active")), breeds=net.rows("SELECT * FROM breeds WHERE active"),
                            canine_blood=CANINE_BLOOD_TYPES, feline_blood=FELINE_BLOOD_TYPES)
 
 @app.post("/requests/<int:rid>/offer")
@@ -377,55 +388,31 @@ def confirm(resp_id):
 @app.route("/consult", methods=["GET", "POST"])
 @login_required
 def consult():
-    mydogs = db().execute("SELECT * FROM dogs WHERE archived=0 AND user_id=?", (g.user["id"],)).fetchall()
     return net.center()
 
-@app.route("/shop")
-def shop():
-    cat = request.args.get("cat")
-    q = "SELECT * FROM products" + (" WHERE category=?" if cat else "")
-    items = db().execute(q, (cat,) if cat else ()).fetchall()
-    return render_template("shop.html", items=items, cats=["Dog Food", "Dog Care", "Dog Toys", "Cat Food", "Cat Care", "Cat Toys"], cat=cat)
+app.add_url_rule("/shop", "shop", storefront.shop)
+app.add_url_rule("/cart/add/<int:pid>", "cart_add", storefront.add, methods=["POST"])
+app.add_url_rule("/cart", "cart", storefront.cart, methods=["GET", "POST"])
+app.context_processor(storefront.context)
+app.register_blueprint(storefront.bp)
+app.register_blueprint(recovery.bp)
 
-@app.post("/cart/add/<int:pid>")
-def cart_add(pid):
-    cart = session.get("cart", {}); cart[str(pid)] = cart.get(str(pid), 0) + 1
-    session["cart"] = cart; flash("Added to cart."); return redirect(url_for("shop"))
 
-def cart_rows():
-    rows = []
-    for pid, qty in session.get("cart", {}).items():
-        p = db().execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
-        if p: rows.append((p, qty))
-    return rows
+def problem(error):
+    if request.path.startswith(("/api/","/payments/")):
+        return error
+    details={
+        400: "Check the required fields, dates and entered values.",
+        403: "Sign in with the correct account or reopen the form to refresh your session.",
+        404: "This page is unavailable or you no longer have access.",
+        409: "The record changed or this action conflicts with an existing booking or submission.",
+        503: "This service is not configured or is temporarily unavailable."
+    }
+    return render_template("problem.html",code=error.code,title=error.name,help_text=details[error.code]),error.code
 
-@app.context_processor
-def inject():
-    return {"cart_count": sum(session.get("cart", {}).values())}
 
-@app.route("/cart", methods=["GET", "POST"])
-def cart():
-    rows = cart_rows(); total = sum(p["price"] * q for p, q in rows)
-    needs_rx = any(p["rx"] for p, _ in rows)
-
-    if request.method == "POST":
-        if not g.user: return redirect(url_for("login"))
-        if not rows: abort(400)
-        if needs_rx:
-            flash("Use a medicine request for veterinary authorization."); return redirect(url_for("consult"))
-        address = request.form.get("address", "").strip()
-        city = request.form.get("city", "").strip()
-        payment_method = request.form.get("payment_method", "Cash on Delivery")
-        if payment_method!="Cash on Delivery": abort(400)
-        if not address or not city:
-            flash("Please add your full delivery address and city."); return redirect(url_for("cart"))
-        discount = min(g.user["points"], total // 5) if "use_points" in request.form else 0
-        db().execute("INSERT INTO orders(user_id,total,discount,address,city,payment_method,created) VALUES(?,?,?,?,?,?,?)",
-                     (g.user["id"], total - discount, discount, address, city, payment_method, dt.datetime.now().isoformat(timespec="minutes")))
-        db().execute("UPDATE users SET points=points-? WHERE id=?", (discount, g.user["id"])); db().commit()
-        session["cart"] = {}; flash(f"Order placed for {city}. Payment method: {payment_method}. Delivery address saved.")
-        return redirect(url_for("shop"))
-    return render_template("cart.html", rows=rows, total=total, needs_rx=needs_rx)
+for status_code in (400,403,404,409,503):
+    app.register_error_handler(status_code,problem)
 
 app.config["VALID_BLOOD"] = valid_blood_type
 net.install(app,db)

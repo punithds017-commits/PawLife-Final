@@ -1,0 +1,27 @@
+{% extends 'base.html' %}{% block body %}
+{% if o %}<a href="/orders">Order history</a><section class="card"><h1>Order #{{ o.id }}</h1>
+<h2>{{ 'Payment received' if o.payment_state=='Paid' else o.payment_state }}</h2>
+<p>{{ o.payment_method }} &middot; {{ o.status }} &middot; {{ o.created }}</p>
+{% if o.payment_state=='Due on delivery' %}Payment is due when the order arrives.{% elif o.status in ['Failed','Expired','Cancelled'] %}<a href="/cart">Return to cart</a>{% elif o.status=='Pending' %}<p>Awaiting verification. Reservation ends {{ o.reserved_until }}. </p>{% if o.gateway_order %}<form action="/orders/{{ o.id }}/check" method="post">{% include 'token.html' %}<button class="btn alt">Check gateway status</button></form>{% endif %}{% endif %}
+{% for l in lines %}<p>{{ l.name }} &times; {{ l.qty }} at INR {{ l.price }} &middot; INR {{ l.qty*l.price }}</p>{% else %}<p>Line items unavailable for this older order.</p>{% endfor %}
+{% if o.saving %}<p>{{ o.coupon }} &minus; INR {{ o.saving }}</p>{% endif %}
+{% if o.token and o.payment_state in ['Paid','Collected on delivery','Due on delivery','Refunded'] %}<a href="/orders/{{ o.id }}/document">Download order document</a>{% endif %}
+<p>Paw Points discount &minus; INR {{ o.discount }}</p><h2>Total INR {{ o.total }}</h2>
+<p>{{ o.address }}, {{ o.city }} {{ o.region or '' }} {{ o.pin or '' }}</p>
+{% for h in history %}<p>{{ h.created }} UTC &middot; {{ h.state }}</p>{% endfor %}
+<div class="actions"><button class="btn alt" onclick="window.print()">Print order summary</button>
+{% if key %}<button class="btn" id="pay">Pay INR {{ o.total }}</button>
+<form hidden method="post" action="/orders/{{ o.id }}/verify" id="verify">{% include 'token.html' %}</form>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script><script>
+document.getElementById('pay').onclick=()=>{
+ const checkout=new Razorpay({key:{{ key|tojson }},amount:{{ o.total*100 }},currency:"INR",name:"PawLife",order_id:{{ o.gateway_order|tojson }},
+ handler(data){const f=document.getElementById('verify');
+ for(const k of ['razorpay_order_id','razorpay_signature','razorpay_payment_id']){
+ const el=document.createElement('input');el.name=k;el.value=data[k];f.append(el)}
+ f.submit()}});
+ checkout.on('payment.failed',()=>{document.getElementById('pay').textContent='Attempt failed. Check order status';});
+ checkout.open();
+};
+</script>{% endif %}
+{% if o.token and o.status in ['Pending','Confirmed','Delivered'] %}<form method="post" action="/orders/{{ o.id }}/cancel" onsubmit="return confirm('Confirm this order change?')">{% include 'token.html' %}<button class="btn alt">{{ 'Request refund' if o.payment_state=='Paid' else 'Request return' if o.status=='Delivered' else 'Cancel order' }}</button></form>{% endif %}</div></section>
+{% else %}<h1>Your orders</h1>{% for r in purchases %}<article class="card"><a href="/orders/{{ r.id }}">Order #{{ r.id }}</a> &middot; INR {{ r.total }} &middot; {{ r.status }} &middot; {{ r.payment_state }}</article>{% else %}No orders yet. <a href="/shop">Shop now</a>{% endfor %}{% endif %}{% endblock %}

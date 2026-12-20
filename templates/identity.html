@@ -7,8 +7,10 @@
 {% if own or p.available or p.sharing %}<p>Blood group {{ p.blood }}. Last donation {{ p.last_donation or 'unknown' }}</p>{% endif %}
 {% for d in donations %}<p>Donation request #{{ d.request_id }} &middot; {{ d.status }}</p>{% endfor %}
 {% if own or p.sharing %}
+{% if own %}{% for k in ['microchip','band','ear_tag','emergency_contact'] if p[k] %}<p>{{ k|replace('_',' ')|title }} &middot; {{ p[k] }}</p>{% endfor %}{% endif %}
+<h2>Vaccinations</h2>{% for v in shots %}<p>{{ v.given }} &middot; {{ v.vaccine }} &middot; Batch {{ v.batch }} &middot; {{ v.name }} {{ 'Next ' ~ v.due if v.due }}</p>{% else %}No hospital vaccination entries.{% endfor %}
 <h2>Health record</h2><p>{{ p.weight }} kg &middot; Born {{ p.born or 'unknown' }}</p>
-{% for k in ['history','conditions','allergies','vaccines','due'] %}<p>{{ k|title }} &middot; {{ p[k] or 'Unrecorded' }}</p>{% endfor %}
+{% for k in ['colour','length_cm','marks','diet','deworming','medication','habitat','reproductive','history','conditions','allergies','vaccines','due'] %}<p>{{ k|title }} &middot; {{ p[k] or 'Unrecorded' }}</p>{% endfor %}
 {% for r in records %}<p>{{ r.created }} &middot; {{ r.name }} &middot; {{ r.notes }} {{ r.due or '' }}</p>{% endfor %}
-{% if not own %}<form method="post">{% include 'token.html' %}<label>Clinical or vaccination entry<input name="notes" required></label><label>Next vaccination<input type="date" name="due"></label><button class="btn">Record visit</button></form>{% endif %}
+{% if not own %}<form method="post">{% include 'token.html' %}<label>Clinical or vaccination entry<input name="notes" required></label><details><summary>Record vaccination</summary><label>Vaccine<input name="vaccine" list="vaccine-names"><datalist id="vaccine-names">{% for n in vaccine_names %}<option>{{ n }}</option>{% endfor %}</datalist><small>Reference terms only. Record the actual administered product after veterinary review.</small></label><label>Batch<input name="batch"></label><label>Administration date<input type="date" name="given"></label></details><label>Next vaccination<input type="date" name="due"></label><button class="btn">Record visit</button></form>{% endif %}
 {% endif %}</section>{% endblock %}

@@ -1,0 +1,42 @@
+{% extends 'base.html' %}{% block body %}
+<a href="/care">Account review</a><h1>Store operations</h1>
+<section class="tiles"><article class="card">Verified online captures<br><b>INR {{ sales }}</b></article><article class="card">Orders<br><b>{{ purchases|length }}</b></article><article class="card">Products<br><b>{{ products|length }}</b></article></section>
+<details class="card"><summary>Registered animals by species</summary>{% for t in totals %}<p>{{ t.pet_type }} &middot; {{ t.n }}</p>{% endfor %}</details>
+<details class="card"><summary>Suppliers and purchases</summary>
+<form class="actions" method="post">{% include 'token.html' %}<label>Supplier<input required name="name"></label><label>Contact<input required name="contact"></label><button class="btn" name="action" value="supplier">Add supplier</button></form>
+<form class="actions" method="post">{% include 'token.html' %}<label>Supplier<select name="supplier" required>{% for s in suppliers %}<option value="{{ s.id }}">{{ s.name }} &middot; {{ s.contact }}</option>{% endfor %}</select></label>
+<label>Tracked product<select name="product" required>{% for p in products if p.stock!=none %}<option value="{{ p.id }}">{{ p.name }} {{ p.variant or '' }}</option>{% endfor %}</select></label>
+<label>Quantity<input name="qty" type="number" min="1" required></label><label>Total cost INR<input name="cost" type="number" min="0" required></label><button class="btn" name="action" value="purchase">Record purchase order</button></form>
+{% for o in supply %}<form class="actions" method="post">{% include 'token.html' %}<input type="hidden" name="po" value="{{ o.id }}">#{{ o.id }} {{ o.supplier_name }} &middot; {{ o.product_name }} &times; {{ o.qty }} &middot; INR {{ o.cost }}
+{% if o.received %}Received {{ o.received }}{% else %}<button class="btn" name="action" value="receive">Receive into stock</button>{% endif %}</form>{% endfor %}</details>
+<details class="card"><summary>Species and breeds</summary>
+<form method="post">{% include 'token.html' %}<input type="hidden" name="action" value="species">
+<label>Species name<input required name="name" list="known"></label><datalist id="known">{% for a in animals %}<option value="{{ a.name }}">{{ a.family }}</option>{% endfor %}</datalist>
+<label>Animal group<input required name="family"></label><label class="check"><input type="checkbox" checked name="active">Active</label>
+<button class="btn">Save species</button></form>
+<form method="post">{% include 'token.html' %}<input type="hidden" name="action" value="breed"><label>Species<select name="species">{% for a in animals if a.active %}<option>{{ a.name }}</option>{% endfor %}</select></label>
+<label>Breed or subspecies<input required name="name"></label><label class="check"><input type="checkbox" checked name="active">Active</label><button class="btn">Save breed</button></form></details>
+<details class="card"><summary>Add a retail product or variant</summary>
+<form method="post">{% include 'token.html' %}<input type="hidden" name="action" value="product">
+<p>Only ordinary retail goods. Medicines and vaccines use veterinary workflows.</p>
+<div class="tiles">{% for k in ['name','category','brand','variant','batch','expires','image','info','price','stock'] %}<label>{{ k|title }}<input name="{{ k }}" {% if k=='category' %}list="retail"{% endif %} type="{{ 'number' if k in ['price','stock'] else 'date' if k=='expires' else 'url' if k=='image' else 'text' }}" {{ 'required' if k in ['name','category','stock','price'] }}></label>{% endfor %}</div>
+<datalist id="retail">{% for group,names in retail.items() %}{% for n in names %}<option value="{{ group }} / {{ n }}">{% endfor %}{% endfor %}</datalist>
+<label>Applicable species<select required multiple name="species">{% for a in animals if a.active %}<option>{{ a.name }}</option>{% endfor %}</select></label><button class="btn">Publish product</button></form></details>
+<details class="card"><summary>Inventory and pricing</summary>
+{% for p in products %}<form method="post" class="actions">{% include 'token.html' %}<input type="hidden" name="action" value="stock"><input type="hidden" name="product" value="{{ p.id }}"><b>{{ p.name }} {{ p.variant or '' }}</b>
+<label>Stock<input type="number" min="0" name="stock" placeholder="Untracked" required value="{{ p.stock if p.stock!=none else '' }}"></label>
+<label>INR<input type="number" min="1" name="price" required value="{{ p.price }}"></label>
+<label class="check"><input type="checkbox" name="active" {{ 'checked' if p.active }}>Active</label><button class="btn">Update</button></form>{% endfor %}</details>
+<details class="card"><summary>Coupons</summary>
+{% for c in coupons %}<p>{{ c.code }} &middot; INR {{ c.amount }} off INR {{ c.minimum }} &middot; {{ c.expires }} &middot; {{ 'Active' if c.active else 'Disabled' }}</p>{% endfor %}
+<form method="post">{% include 'token.html' %}<label>Code<input required name="code"></label>
+<label>Discount in INR<input required type="number" name="amount" min="1"></label>
+<label>Minimum spend in INR above discount<input required type="number" name="minimum" min="2"></label>
+<label>Valid through<input required type="date" name="expires"></label><label class="check"><input type="checkbox" name="active" checked>Active</label><button class="btn" name="action" value="coupon">Save coupon</button></form></details>
+<h2>Order queue</h2><a href="/manage?export=orders">Download orders CSV</a>
+{% for o in purchases %}<details class="card"><summary>#{{ o.id }} &middot; INR {{ o.total }} &middot; {{ o.status }} &middot; {{ o.payment_state }}</summary>
+<p>{{ o.address }}, {{ o.city }}, {{ o.region or '' }} {{ o.pin or '' }} &middot; {{ o.phone or '' }}</p>
+{% for item in order_lines if item.purchase==o.id %}<p>{{ item.name }} &times; {{ item.qty }}</p>{% endfor %}
+{% if o.status=='Refund requested' %}<form action="/manage/orders/{{ o.id }}" method="post" onsubmit="return confirm('Issue a full payment refund after verifying eligibility and returned goods?')">{% include 'token.html' %}<button class="btn" name="next" value="Refund">Issue full refund</button></form>{% endif %}
+{% if o.status in flow %}<form action="/manage/orders/{{ o.id }}" method="post">{% include 'token.html' %}{% if o.status=='Shipped' and o.payment_state=='Due on delivery' %}<label class="check"><input type="checkbox" name="collected" required>Payment collected</label>{% endif %}<button class="btn" name="next" value="{{ flow[o.status] }}">Mark {{ flow[o.status] }}</button></form>{% endif %}</details>
+{% else %}No orders yet.{% endfor %}{% endblock %}

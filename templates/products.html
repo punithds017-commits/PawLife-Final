@@ -1,0 +1,6 @@
+<section class="shelf">{% for p in items %}<article class="card">
+{% if p.image %}<a href="/products/{{ p.id }}"><img src="{{ p.image }}" loading="lazy" alt="{{ p.name }}"></a>{% endif %}
+<small>{{ p.category }} &middot; {{ p.brand or '' }}</small>
+<strong><a href="/products/{{ p.id }}">{{ p.name }}</a></strong>{{ p.variant or '' }}
+<b>INR {{ p.price }}</b>{% include 'buy.html' %}</article>
+{% else %}<p>No matching products. <a href="/shop">See the whole shop</a></p>{% endfor %}</section>

@@ -5,3 +5,22 @@
 {% include 'location.html' %}
 {% for key,label in [('sharing','Share medical history and allow clinical updates at associated hospitals'),('contact','Share my phone with associated hospitals'),('available','Available for donor enquiries. Share blood group and donation activity with associated hospitals')] %}
 <label><input type="checkbox" name="{{ key }}" {{ 'checked' if item[key] }}>{{ label }}</label>{% endfor %}
+<details><summary>Identification and care details</summary>
+{% for k in ['colour','length_cm','marks','microchip','band','ear_tag','emergency_contact','diet','deworming','medication','reproductive','habitat'] %}
+<label>{{ k|replace('_',' ')|title }}<input name="{{ k }}" value="{{ item[k] or '' }}" {% if k=='length_cm' %}type="number" step="any" min="0.001"{% endif %}></label>{% endfor %}
+<p>Species listings do not establish legal ownership or breeding permission.</p></details>
+<p id="habitat-guide" aria-live="polite"></p>
+<script>
+const animalGroups={{ animal_groups|tojson }};
+const guide={Aquatic:'Tank volume, water quality, temperature, pH and salinity',Reptile:'Enclosure, temperature, humidity and UVB setup',Bird:'Cage, leg band and diet',Equine:'Stable, height and markings',Farm:'Herd, ear tag and farm location',Poultry:'Flock and housing'};
+function updateHabitat(){
+ const group=animalGroups[document.querySelector('[name=pet_type]').value];
+ const input=document.querySelector('[name=habitat]');
+ input.placeholder=guide[group]||'Housing and care needs';
+ document.getElementById('habitat-guide').textContent=guide[group]||'';
+ document.querySelector('[name=band]').closest('label').hidden=!!group&&!['Poultry','Bird'].includes(group);
+ document.querySelector('[name=ear_tag]').closest('label').hidden=!!group&&group!=='Farm';
+}
+document.querySelector('[name=pet_type]').addEventListener('input',updateHabitat);
+updateHabitat();
+</script>

@@ -1,0 +1,2 @@
+{% extends 'base.html' %}{% block body %}<div class="card"><span class="eyebrow">PawLife / {{ code }}</span>
+<h1>{{ title }}</h1><p>{{ help_text }}</p><a class="btn" href="{{ '/dashboard' if g.user else '/' }}">Return home</a></div>{% endblock %}

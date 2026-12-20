@@ -1,18 +1,33 @@
 {% extends "base.html" %}{% block body %}
 <h1>Your cart</h1>
-{% for p, q in rows %}<div class="card row"><span>{{ p['name'] }} x {{ q }}</span><b>Rs {{ p['price'] * q }}</b></div>{% else %}<p class="muted">Your cart is empty.</p>{% endfor %}
-{% if rows %}<p><b>Total: Rs {{ total }}</b></p>
-{% if needs_rx %}<p class="flash">Your cart has a prescription item. Submit a <a href="/care?category=Medicine">medicine request</a> for veterinary review.</p>{% endif %}
-<form method="post" class="card" id="checkoutForm"><input type="hidden" name="csrf" value="{{ csrf_token }}">
-  {% if g.user and g.user['points'] %}<label class="check"><input type="checkbox" name="use_points"> Use paw points (up to 20% off)</label>{% endif %}
+<a href="/shop">Continue shopping</a>
+{% for p,q in rows %}<article class="card actions">{% if p.image %}<img width="84" alt="" src="{{ p.image }}">{% endif %}
+<div><b>{{ p.name }}</b> {{ p.variant or '' }}<br>INR {{ p.price }} each {% if p.stock!=none %} &middot; {{ p.stock }} available{% endif %}</div>
+<form class="actions" method="post" action="/cart/add/{{ p.id }}">{% include 'token.html' %}
+<button class="btn alt" aria-label="Decrease" name="action" value="minus">&minus;</button>{{ q }}
+<button class="btn alt" aria-label="Increase" name="action" value="plus">+</button>
+<button class="btn alt" name="action" value="remove">Remove</button>
+{% if g.user %}<button class="btn alt" name="action" value="save">Save for later</button>{% endif %}</form>
+<strong>INR {{ p.price*q }}</strong></article>{% else %}<p>Your cart is empty.</p>{% endfor %}
+{% if rows %}<h2>Subtotal INR {{ subtotal }}</h2>
+<form class="actions"><label>Coupon<input name="coupon" value="{{ coupon.code if coupon else '' }}"></label><button class="btn alt">Apply</button>{% if coupon %}<span>{{ coupon.code }} saves INR {{ saving }}</span><a href="/cart">Remove</a>{% endif %}</form>
+{% if not g.user %}<a class="btn" href="/login">Sign in to check out</a>{% else %}
+<form method="post" class="card" id="checkoutForm">{% include 'token.html' %}
+<input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="subtotal" value="{{ subtotal }}">{% if coupon %}<input type="hidden" name="coupon" value="{{ coupon.code }}"><input type="hidden" name="saving" value="{{ saving }}">{% endif %}
+<h2>1 &middot; Delivery</h2><a href="/addresses">Manage saved addresses</a><p>{{ g.user.name }} &middot; {{ g.user.email }}</p>
+<label>Mobile number<input required type="tel" pattern="[6-9][0-9]{9}" name="phone" value="{{ last.phone or g.user.phone or '' }}"></label>
   <div class="row" style="margin:0 0 8px; justify-content:flex-start; gap:8px;">
     <button class="btn alt" type="button" id="useLocationBtn">Use current location</button>
-    <span class="muted" id="locationStatus">Location not set yet</span>
+    <span class="muted" id="locationStatus">Sends coordinates to OpenStreetMap for address lookup</span>
   </div>
-  <label>Delivery address<input id="addressInput" type="text" name="address" placeholder="House no, street, landmark" required></label>
-  <label>City<input id="cityInput" type="text" name="city" placeholder="Enter your city" required></label>
-  <label>Payment method<select name="payment_method">
-    <option>Cash on Delivery</option>
+  <label>Delivery address<input id="addressInput" type="text" name="address" value="{{ last.address or '' }}" placeholder="House no, street, landmark" required></label>
+  <label>City<input id="cityInput" type="text" name="city" value="{{ last.city or '' }}" placeholder="Enter your city" required></label>
+  <label>State<input required name="region" value="{{ last.region or '' }}"></label><label>PIN code<input required name="pin" pattern="[1-9][0-9]{5}" value="{{ last.pin or '' }}"></label>
+<h2>2 &middot; Review and pay</h2><p>Standard delivery &middot; No additional fees applied</p>
+{% if g.user.points %}{% set discount=[g.user.points,total//5]|min %}<label class="check"><input type="checkbox" name="use_points" onchange="document.getElementById('sum').textContent=this.checked?{{ total-discount }}:{{ total }}">Use {{ discount }} Paw Points</label>{% endif %}
+<p>Order total INR <strong id="sum">{{ total }}</strong></p>
+<label>Payment method<select name="payment_method">
+    <option>Cash on Delivery</option>{% if online %}<option>Razorpay</option>{% endif %}
 
   </select></label>
   <button class="btn">Place order</button>
@@ -41,9 +56,9 @@
         cityInput.value = city;
         locationStatus.textContent = 'Current location detected';
       } catch (error) {
-        addressInput.value = `Lat ${latitude.toFixed(4)}, Lon ${longitude.toFixed(4)}`;
-        cityInput.value = 'Current Location';
-        locationStatus.textContent = 'Location found, but address lookup failed';
+        addressInput.value = '';
+        cityInput.value = '';
+        locationStatus.textContent = 'Address lookup failed. Please enter your delivery address manually.';
       }
     }, () => {
       locationStatus.textContent = 'Location access denied. Please enter manually.';
@@ -53,4 +68,4 @@
       maximumAge: 0
     });
   });
-</script>{% endif %}{% endblock %}
+</script>{% endif %}{% endif %}{% endblock %}

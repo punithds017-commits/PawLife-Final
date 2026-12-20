@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>PawLife #{{ o.id }}</title><style>body{font:16px/1.6 system-ui;max-width:740px;margin:6% auto;color:#142d32}h1{color:#0f766e}table{border-collapse:collapse;width:100%}th,td{text-align:left;border-bottom:1px solid #ddd;padding:10px}</style>
+<h1>PawLife &middot; {{ 'Commercial invoice' if seller and office else 'Order summary' }} #{{ o.id }}</h1>
+{% if seller and office %}<p>{{ seller }}<br>{{ office }}</p>{% endif %}
+<p>{{ o.created }} &middot; {{ o.payment_method }} &middot; {{ o.payment_state }}</p><p>Delivery to {{ o.address }}, {{ o.city }}, {{ o.region }} {{ o.pin }}</p>
+<table><tr><th>Item</th><th>Quantity</th><th>Unit INR</th><th>Line INR</th></tr>{% for l in lines %}<tr><td>{{ l.name }}</td><td>{{ l.qty }}</td><td>{{ l.price }}</td><td>{{ l.qty*l.price }}</td></tr>{% endfor %}</table>
+<p>Coupon discount INR {{ o.saving }} &middot; Points redeemed INR {{ o.discount }}</p><h2>Order total INR {{ o.total }}</h2>
+<p>This document does not calculate GST or serve as a tax invoice.</p></html>

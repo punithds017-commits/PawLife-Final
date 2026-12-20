@@ -3,4 +3,6 @@
 <h2>{{ u.name }} ({{ "verified" if u.verified else "unverified" }}) &middot; {{ u.role }}</h2><p>{{ u.email }} {{ u.phone or '' }} {{ u.address or '' }} {{ u.credentials or '' }} {{ u.description or '' }}</p>
 {% if u.proof %}<a href="/image/proof/{{ u.id }}">Inspect verification evidence</a>{% endif %}
 <select name="state">{% for s in ['approved','suspended','pending','rejected'] if u.role!='owner' or s in ['approved','suspended'] %}<option {{ 'selected' if s==u.state }}>{{ s }}</option>{% endfor %}</select>
-<button class="btn">Update access</button></form>{% endfor %}{% endblock %}
+<button class="btn">Update access</button></form>{% endfor %}<h2>Adoption review</h2>
+{% for a in placements %}<form class="card" action="/adoption" method="post">{% include 'token.html' %}<input type="hidden" name="placement" value="{{ a.id }}"><p>{{ a.name }} &middot; {{ a.pet_type }} &middot; {{ a.description }}</p>
+{% if a.state=='Review' %}<button class="btn" name="action" value="Published">Approve publication</button>{% endif %}<button class="btn alt" name="action" value="Rejected">Reject or unpublish</button></form>{% else %}No listings.{% endfor %}{% endblock %}

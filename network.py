@@ -1,6 +1,8 @@
 """PawLife shared registry and care workflows."""
 
+from typing import Callable
 import math
+import platform_data
 import io
 import sqlite3
 from datetime import datetime, date, timedelta
@@ -19,6 +21,8 @@ from flask import (
 )
 from PIL import Image, ImageOps
 from werkzeug.security import check_password_hash, generate_password_hash
+
+db: Callable[[], sqlite3.Connection]
 
 bp = Blueprint("network", __name__)
 MEDICAL = "Emergency|Blood|Medicine|General|Specialist|Checkup|Vaccination|Follow-up|Diagnostics|Surgery|Other medical"
@@ -355,6 +359,12 @@ def pet_info(pid):
         request.endpoint == "dogs",
         pid,
     )
+    for name in ("colour","length_cm","marks","microchip","band","ear_tag","emergency_contact",
+                 "diet","deworming","medication","reproductive","habitat"):
+        if name in request.form:
+            if name == "length_cm" and field(name):
+                require(0 < request.form.get(name,0,type=float) < 100000)
+            sql(f"UPDATE dogs SET {name}=? WHERE id=?",field(name),pid)
     sync()
     if request.endpoint == "dogs":
         sql("INSERT INTO notices(account,pet,kind,message) VALUES(?,?,'pet',?)",
@@ -364,7 +374,7 @@ def pet_info(pid):
               else "Add coordinates to the pet or owner profile to find hospitals.")
 
 
-def permitted(pid):
+def permitted(pid) -> sqlite3.Row:
     role("owner", "hospital")
     p = one(
         """SELECT d.*,u.phone,u.name owner,u.area locality FROM dogs d JOIN users u ON d.user_id=u.id
@@ -394,6 +404,16 @@ def card(pid):
                 date.fromisoformat(due)
         except ValueError:
             abort(400)
+        if field("vaccine"):
+            given = field("given",True)
+            try:
+                require(date.fromisoformat(given) <= date.today())
+                if due:
+                    require(date.fromisoformat(due)>date.fromisoformat(given))
+            except ValueError:
+                abort(400)
+            require(sql("""INSERT OR IGNORE INTO vaccinations(pet,hospital,vaccine,batch,given,due)
+                VALUES(?,?,?,?,?,?)""",pid,g.uid,field("vaccine"),field("batch",True),given,due).rowcount,409)
         sql(
             "INSERT INTO records(pet,hospital,notes,due) VALUES(?,?,?,?)",
             pid,
@@ -405,10 +425,19 @@ def card(pid):
             sql("UPDATE dogs SET due=? WHERE id=?", due, pid)
         sql("INSERT INTO notices(account,pet,kind,message) VALUES(?,?,'record',?)", p["user_id"], pid, f"New veterinary record for pet #{pid}")
         return save(request.path)
+    animal = one("SELECT family FROM species WHERE name=?",p["pet_type"])
+    labels = {p["pet_type"]}
+    if animal:
+        labels.add(animal[0])
+    vaccines = sorted({item for title, entries in platform_data.CATALOGUE.items()
+                       if title.endswith(" Vaccines") and labels.intersection(title.split(" Vaccines")[0].split(" and "))
+                       for item in entries})
     return render_template(
-        "identity.html",
+        "identity.html",vaccine_names=vaccines,
         p=p,
         own=own,
+        shots=rows("""SELECT v.*,u.name FROM vaccinations v JOIN users u ON u.id=v.hospital
+            WHERE v.pet=? ORDER BY v.given DESC""",pid) if own or p["sharing"] else [],
         records=(
             rows("SELECT r.*,u.name FROM records r JOIN users u ON u.id=r.hospital WHERE pet=?", pid)
             if own or p["sharing"]
@@ -471,6 +500,11 @@ def overview():
 
 def send_reminders():
     now = datetime.now()
+    for pet in rows("""SELECT id,user_id,due FROM dogs WHERE archived=0 AND due!=''
+                      AND due<=?""",(now.date()+timedelta(days=7)).isoformat()):
+        sql("""INSERT OR IGNORE INTO notices(account,kind,pet,message,dedupe)
+            VALUES(?,'vaccination',?,?,?)""",pet["user_id"],pet["id"],
+            f"Pet #{pet['id']} vaccination due {pet['due']}",f"vaccination/{pet['id']}/{pet['due']}")
     for r in rows("""SELECT c.id,c.author,c.assigned,i.start FROM cases c
             JOIN inbox i ON i.ticket=c.id AND i.recipient=c.assigned
             WHERE c.status='scheduled' AND i.start BETWEEN ? AND ?""",
@@ -630,6 +664,8 @@ def create():
         require(contact)
         urgency = "Emergency"
     if name == "Breeding":
+        if pet is None:
+            return abort(400)
         require(
             pet["breed"]
             and pet["healthy"]
@@ -642,6 +678,8 @@ def create():
         require(request.files.get("attachment"))
         details = field("medicine", True) + " / " + field("quantity", True) + " - " + details
     if name == "Blood":
+        if pet is None:
+            return abort(400)
         blood = field("blood", True)
         require(
             current_app.config["VALID_BLOOD"](pet["pet_type"], blood)
@@ -663,8 +701,10 @@ def create():
     target = number("target") if field("target") else None
     matches = list(providers(kind, name, pet, x, y, target))
     if kind == "medical" and start and target:
-        if not one("""SELECT 1 FROM slots s JOIN staff v ON v.id=s.doctor
-                WHERE v.active AND v.hospital=? AND s.start=? AND s.ticket IS NULL""", target, start):
+        clinicians=rows("""SELECT v.species FROM slots s JOIN staff v ON v.id=s.doctor
+                WHERE v.active AND v.hospital=? AND s.start=? AND s.ticket IS NULL""",target,start)
+        if not any(not v["species"] or (pet and pet["pet_type"].casefold() in [
+                n.strip().casefold() for n in v["species"].split(",")]) for v in clinicians):
             flash("Choose an open clinician slot for this hospital.")
             return redirect("/care")
     if kind == "service":
@@ -741,6 +781,8 @@ def schedule(c):
     start = future()
     vet = one("SELECT * FROM staff WHERE id=? AND active=1 AND hospital=?", doctor, g.uid)
     require(vet, 403)
+    if vet["species"]:
+        require(c["pet_type"] and c["pet_type"].casefold() in [v.strip().casefold() for v in vet["species"].split(",")],409)
     check_booking(c, None, datetime.fromisoformat(start), 1)
     release_booking(key)
     require(
@@ -873,6 +915,16 @@ def update(key):
         flash(f"Sent to {sent} additional hospitals.")
         if sent:
             state = "pending"
+    elif action in ("lab","report") and primary and c["category"]=="Diagnostics" and state in ("accepted","scheduled","ongoing"):
+        if action=="lab":
+            note=field("test",True)
+            sql("INSERT INTO lab_tests(ticket,hospital,test,specimen) VALUES(?,?,?,?)",
+                key,g.uid,note,field("specimen",True))
+        else:
+            require(sql("""UPDATE lab_tests SET report=?,reported=CURRENT_TIMESTAMP
+                WHERE id=? AND ticket=? AND hospital=? AND reported IS NULL""",
+                field("report",True),number("lab"),key,g.uid).rowcount,409)
+            note="Diagnostic report available"
     elif action == "message":
         require(note)
         if not own and c["kind"] == "resource":
@@ -996,6 +1048,7 @@ def detail(key):
         c=c,
         own=own,
         primary=c["assigned"] == g.uid,
+        labs=rows("SELECT * FROM lab_tests WHERE ticket=?",key) if own or c["assigned"]==g.uid else [],
         people=rows(
             """SELECT i.*,u.name,u.description,u.credentials,u.state,u.hours,u.phone FROM inbox i
             JOIN users u ON u.id=i.recipient WHERE ticket=? AND (? OR recipient=?)""",
@@ -1013,7 +1066,7 @@ def detail(key):
         ),
         doctors=rows("SELECT * FROM staff WHERE hospital=? AND active=1", g.uid),
         slots=rows(
-            """SELECT s.*,v.name FROM slots s JOIN staff v ON v.id=s.doctor
+            """SELECT s.*,v.name,v.species FROM slots s JOIN staff v ON v.id=s.doctor
             WHERE hospital=? AND active=1 AND ticket IS NULL AND start>? ORDER BY start""",
             g.uid,
             datetime.now().isoformat(),
@@ -1061,11 +1114,11 @@ def staff():
         require(one("SELECT 1 FROM staff WHERE id=? AND hospital=?", doctor, g.uid), 403)
         if field("name"):
             sql(
-                "UPDATE staff SET name=?,specialty=?,hours=? WHERE id=?",
+                "UPDATE staff SET name=?,specialty=?,hours=?,species=? WHERE id=?",
                 field("name", True),
                 field("specialty", True),
                 field("hours", True),
-                doctor,
+                field("species"),doctor,
             )
         elif field("start"):
             require(one("SELECT active FROM staff WHERE id=?", doctor)[0])
@@ -1077,11 +1130,11 @@ def staff():
             sql("UPDATE staff SET active=1-active WHERE id=?", doctor)
     else:
         sql(
-            "INSERT INTO staff(hospital,name,specialty,hours) VALUES(?,?,?,?)",
+            "INSERT INTO staff(hospital,name,specialty,hours,species) VALUES(?,?,?,?,?)",
             g.uid,
             field("name", True),
             field("specialty", True),
-            field("hours", True),
+            field("hours", True),field("species"),
         )
     return save()
 
@@ -1093,6 +1146,8 @@ def center():
     if kind == "admin":
         return render_template(
             "admin.html",
+            placements=rows("""SELECT a.*,d.name,d.pet_type FROM placements a JOIN dogs d ON d.id=a.pet
+                WHERE a.state IN ('Review','Published') AND NOT d.archived"""),
             users=rows("SELECT * FROM users WHERE role!='admin' ORDER BY state='pending' DESC,id DESC"),
         )
     if g.user["state"] != "approved" or (kind != "owner" and not g.user["verified"]):
@@ -1128,6 +1183,8 @@ def center():
     ]
     return render_template(
         "consult.html",
+        units=rows("SELECT * FROM blood_units WHERE hospital=? ORDER BY expires",uid) if kind=="hospital" else [],
+        equipment=rows("SELECT * FROM equipment WHERE hospital=? ORDER BY service_due",uid) if kind=="hospital" else [],
         stock=(
             rows("""SELECT b.*,u.name,u.phone FROM blood_stock b JOIN users u ON u.id=b.hospital
             WHERE u.state='approved' AND u.role='hospital' ORDER BY b.reported DESC""")
@@ -1141,7 +1198,7 @@ def center():
             uid,
         ),
         visits=rows(
-            """SELECT v.name,v.specialty,s.start,v.hospital FROM staff v LEFT JOIN slots s
+            """SELECT v.name,v.specialty,v.species,s.start,v.hospital FROM staff v LEFT JOIN slots s
             ON v.id=s.doctor AND s.ticket IS NULL AND s.start>? WHERE v.active AND v.hospital IN
             (SELECT hospital FROM registry r JOIN dogs d ON d.id=r.pet WHERE d.user_id=?) ORDER BY s.start""",
             datetime.now().isoformat(),
@@ -1246,3 +1303,116 @@ def screen(response):
     require(sql("UPDATE responses SET verified_by=? WHERE id=? AND verified_by IS NULL", g.uid, response).rowcount, 409)
     log(r["id"], "Veterinary compatibility verification recorded")
     return save("/case/" + str(r["id"]))
+
+
+@bp.post("/equipment")
+def equipment():
+    role("hospital")
+    try:
+        due=date.fromisoformat(field("due",True)).isoformat()
+    except ValueError:
+        abort(400)
+    if field("asset"):
+        require(field("state") in ("Available","Maintenance","Retired"))
+        require(sql("UPDATE equipment SET service_due=?,state=? WHERE id=? AND hospital=?",
+                    due,field("state"),number("asset"),g.uid).rowcount,404)
+    else:
+        require(sql("INSERT OR IGNORE INTO equipment(hospital,name,serial,service_due) VALUES(?,?,?,?)",
+                    g.uid,field("name",True),field("serial",True),due).rowcount,409)
+    return save()
+
+
+@bp.route("/adoption",methods=["GET","POST"])
+def adoption():
+    role("owner","admin")
+    if request.method=="POST":
+        action=field("action",True)
+        if action=="submit":
+            role("owner")
+            pet=permitted(number("pet"))
+            require(field("consent"))
+            require(sql("INSERT OR IGNORE INTO placements(pet,owner,description) VALUES(?,?,?)",
+                        pet["id"],g.uid,field("description",True)).rowcount,409)
+            return save("/adoption")
+        listing=one("""SELECT a.* FROM placements a JOIN dogs d ON d.id=a.pet JOIN users u ON u.id=a.owner
+            WHERE a.id=? AND NOT d.archived AND d.user_id=a.owner AND u.state='approved'""",number("placement"))
+        require(listing and listing["state"] in ("Review","Published"),404)
+        key=listing["id"]
+        owner=listing["owner"]
+        if action in ("Published","Rejected"):
+            role("admin")
+            require(listing["state"]=="Review" or action=="Rejected",409)
+            sql("UPDATE placements SET state=? WHERE id=?",action,key)
+            sql("INSERT INTO notices(account,kind,message) VALUES(?,'adoption',?)",owner,f"Adoption #{key} - {action}")
+            return save()
+        role("owner")
+        if action=="apply":
+            require(owner!=g.uid and listing["state"]=="Published",403)
+            require(sql("INSERT OR IGNORE INTO applications(placement,applicant,message) VALUES(?,?,?)",
+                        key,g.uid,field("message",True)).rowcount,409)
+            sql("INSERT INTO notices(account,kind,message) VALUES(?,'adoption',?)",owner,f"Application for adoption #{key}")
+        elif action=="close":
+            require(owner==g.uid,403)
+            sql("UPDATE placements SET state='Closed' WHERE id=?",key)
+        elif action=="select":
+            require(owner==g.uid and listing["state"]=="Published",403)
+            applicant=one("SELECT applicant FROM applications WHERE placement=? AND id=?",key,number("application"))
+            require(applicant,404)
+            sql("UPDATE applications SET state=CASE WHEN applicant=? THEN 'Selected' ELSE 'Closed' END WHERE placement=?",
+                applicant[0],key)
+            sql("UPDATE placements SET state='Matched' WHERE id=?",key)
+            sql("INSERT INTO notices(account,kind,message) VALUES(?,'adoption',?)",applicant[0],
+                f"Selected for adoption discussion #{key}")
+        else:
+            abort(400)
+        return save("/adoption")
+    role("owner")
+    return render_template("adoption.html",pets=rows("SELECT id,name FROM dogs WHERE user_id=? AND NOT archived",g.uid),
+        listings=rows("""SELECT a.*,d.name,d.pet_type FROM placements a JOIN dogs d ON a.pet=d.id
+            JOIN users u ON u.id=a.owner WHERE NOT d.archived AND u.state='approved'
+            AND (a.owner=? OR a.state='Published') ORDER BY a.id DESC""",g.uid),
+        submissions=rows("""SELECT b.*,a.state listing_state FROM applications b JOIN placements a ON a.id=b.placement
+            WHERE a.owner=? OR b.applicant=?""",g.uid,g.uid))
+
+
+@bp.post("/blood-units")
+def blood_unit():
+    role("hospital")
+    if not field("id"):
+        try:
+            collected=date.fromisoformat(field("collected",True))
+            expires=date.fromisoformat(field("expires",True))
+        except ValueError:
+            abort(400)
+        require(collected<=date.today()<expires)
+        species,blood=field("species",True),field("blood",True)
+        require(current_app.config["VALID_BLOOD"](species,blood) and blood.casefold()!="unknown")
+        result=sql('''INSERT OR IGNORE INTO blood_units(hospital,unit,species,blood,component,collected,expires)
+                     VALUES(?,?,?,?,?,?,?)''',g.uid,field("unit",True),species,blood,field("component",True),
+                   collected.isoformat(),expires.isoformat())
+        require(result.rowcount,409)
+        key=result.lastrowid
+        state="Quarantine"
+    else:
+        key=number("id")
+        u=one("SELECT * FROM blood_units WHERE id=? AND hospital=?",key,g.uid)
+        require(u,404)
+        state=field("state")
+        require(u["state"] in ("Quarantine","Screened"),409)
+        ticket_id=None
+        if state!="Discarded":
+            require(u["expires"]>date.today().isoformat() and field("checked"),409)
+            if state=="Issued":
+                require(u["state"]=="Screened",409)
+                ticket_id=number("ticket")
+                case=ticket(ticket_id)
+                require(case["assigned"]==g.uid and case["status"] in ("accepted","scheduled","ongoing"),403)
+                require(one('''SELECT 1 FROM requests WHERE id=? AND status='open'
+                    AND lower(pet_type)=lower(?) AND lower(blood)=lower(?)''',
+                    case["donation"],u["species"],u["blood"]),409)
+                log(ticket_id,"Hospital recorded issue of a screened blood unit")
+            else:
+                require(state=="Screened" and u["state"]=="Quarantine",409)
+        sql("UPDATE blood_units SET state=?,ticket=? WHERE id=?",state,ticket_id,key)
+    sql("INSERT INTO blood_activity(unit,actor,state) VALUES(?,?,?)",key,g.uid,state)
+    return save("/care#stock")

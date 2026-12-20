@@ -1,0 +1,8 @@
+{% extends 'base.html' %}{% block body %}<a href="/shop">Shop</a> / {{ p.category }}
+<section class="tiles"><div>{% if p.image %}<img class="cover" alt="{{ p.name }}" src="{{ p.image }}">{% endif %}</div>
+<article class="card"><small>{{ p.brand or '' }}</small><h1>{{ p.name }}</h1><p>{{ p.variant or '' }} {{ p.info }}</p>
+{% for a in animals %}<span class="tag">{{ a.species }}</span>{% endfor %}
+<p>INR {{ p.price }} {% if p.expires %} &middot; Expires {{ p.expires }}{% endif %}</p>{% include 'buy.html' %}</article></section>
+<h2>Customer reviews</h2>{% for r in feedback %}<article class="card"><b>{{ r.rating }}/5</b> &middot; Verified purchase<p>{{ r.review }}</p></article>{% else %}No reviews yet.{% endfor %}
+{% if can_review %}<form class="card" method="post" action="/products/{{ p.id }}/review">{% include 'token.html' %}<label>Rating out of five<input type="number" min="1" max="5" name="rating" required></label><label>Public review<textarea name="review" required></textarea></label><button class="btn">Publish review</button></form>{% endif %}
+{% if items %}<h2>For the same species</h2>{% include 'products.html' %}{% endif %}{% endblock %}

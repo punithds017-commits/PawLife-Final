@@ -2,8 +2,12 @@
 
 PawLife connects owners, veterinary hospitals and independent professionals in one Flask and SQLite application.
 
+## Platform upgrade
+
+This development branch adds multi-species registration, clinical logs, a storefront, order history and optional Razorpay checkout. See [the implementation checklist](UPGRADE.md) for file changes, API contracts, tests and incomplete areas. Treat this as a development build. Do not accept real orders until the operator has verified inventory, credentials, pricing, taxes, fulfilment, security and applicable rules.
+
 ## Install and run
-1. Install Python 3.9 or newer.
+1. Use Python 3.12 (tested on 3.12.10).
 2. In this folder:
    ```
    python -m venv venv
@@ -13,7 +17,7 @@ PawLife connects owners, veterinary hospitals and independent professionals in o
    ```
 3. Open http://127.0.0.1:5000
 
-The database (pawlife.db) and sample products are created on first run.
+The database is created at first import. Copy .env.example to .env locally and replace the secret before starting. The default demo setting keeps the original sample products with untracked inventory. Set PAWLIFE_DEMO=0 before first import for a store without those seeds. Existing untracked seed listings are deactivated in that mode. For a clean production catalogue use a separately verified database.
 
 ## First launch and migration
 
@@ -31,7 +35,7 @@ Create a platform administrator from the project directory using an unused email
 4. Open Care & services. Choose a category and submit details. Medical and professional requests use the current request location, then pet, then owner. Independent resource requests go to other approved hospitals. Recipients see request details and attachments, so include only details intended for them. Check the timeline for responses. For emergencies contact veterinary emergency services directly.
 5. For blood requests the donation board also shows species, blood type, urgency, locality and clinic. Potential donors need availability and owner-reported clearance. A primary hospital records veterinary eligibility and compatibility review before the requester confirms donation. Confirmation awards 50 Paw Points once. A species and blood label match cannot establish compatibility.
 6. For professional work, choose a provider or broadcast. Confirm an offer after reviewing its time and quote. After the professional finishes, confirm completion and optionally review. Estimates do not represent collected payments.
-7. Checkout records cash-on-delivery orders and supports redeeming points. Prescription requests go through the hospital workflow. PawLife does not process payments or dispatch orders.
+7. Checkout records cash-on-delivery orders and supports redeeming points. Prescription requests go through the hospital workflow. Configured stores can also take Razorpay payments. Dispatch is a manual administrator workflow.
 
 See IMPLEMENTATION_PLAN.md for scope and outstanding rollout work.
 
@@ -72,7 +76,7 @@ python -m pytest tests -q
 Tests cover safety rules, BM25 retrieval, offline chat, ONNX inference, image quality gates, auth/CSRF, rate limiting, ownership isolation, and UI integration.
 
 ## Files
-- `app.py` handles accounts, pets, donations and shopping. `network.py` contains migrations, hospital association, care requests and booking workflows.
+- `app.py` handles accounts, pets and donations. storefront.py handles shopping and payments. platform_data.py extends SQLite and loads catalogue.json. recovery.py handles email recovery. `network.py` contains migrations, hospital association, care requests and booking workflows.
 - `templates/`: pages (Jinja2) — `static/style.css`: styles, `static/css/ai.css`: AI page styles
 - `ai_routes.py`: AI pages, APIs, per-user history — `config.py`: settings from environment
 - `ai/`: safety rules, BM25 knowledge retrieval, prompts, knowledge base (88 entries)
@@ -119,3 +123,27 @@ Browser request forms generate a submission key. Clients posting to /new should 
 - Request Walking, offer a quote, choose a professional and confirm a proposed change. Start, finish, confirm and review. Check both calendars, notices and read counts. Quotes are estimates. Try a different account on the case URL to check denial.
 
 Run `python -m pytest tests -q` for the isolated suite. For the optional browser check, install Playwright in the test environment with `python -m pip install playwright` and use installed Chrome. Run `python -m pytest tests/browser_live.py -q -s`. Set LOCAL_LLM_ENABLED=0 for the lightweight test configuration. Browser tests use disposable users on a loopback server.
+
+
+## Store and recovery configuration
+
+- Install the updated requirements including the official Razorpay Python SDK. Flask renders Jinja templates and serves static CSS and JavaScript directly. There is no frontend package manager or production build command. Run `python -m compileall -q app.py network.py platform_data.py storefront.py recovery.py` and `node --check static/network.js` as syntax checks.
+- Set PAWLIFE_DEMO=0 for strict address, checkout token, subtotal and tracked stock checks. For local demos, the original address-and-city COD API remains compatible. The web form always asks for a ten-digit mobile number, state and six-digit PIN. Address lookup sends coordinates to OpenStreetMap only after the user selects it. Delivery eligibility is not checked against carrier coverage.
+- Sign in as a platform administrator and open /manage to add species, breeds, coupons, suppliers and retail stock. One SKU represents a variant and batch. The reference catalogue does not create inventory. Configure PAWLIFE_SUPPORT_EMAIL for the footer. Set PAWLIFE_SELLER and PAWLIFE_SELLER_ADDRESS to identify the seller on downloadable commercial documents. No GST invoice engine is included.
+- For email recovery configure PAWLIFE_URL with the canonical HTTPS origin, SMTP_HOST, SMTP_PORT (implicit TLS, default 465), SMTP_USER, SMTP_PASSWORD and SMTP_FROM. Reset links expire after 15 minutes. Changing a password invalidates other sessions. Never commit .env. Configure rate limiting at the reverse proxy before public use.
+- Use `python -m flask --app app store expire` at least once a minute on the same database to release stale reservations. RESERVATION_MINUTES defaults to 20. Use a positive integer. The existing reminders command also issues vaccination reminders from the pet due date. Job installation is external.
+
+### Razorpay operator runbook
+
+1. Use an isolated database and Razorpay test account. Keep RAZORPAY_MODE=test and PAWLIFE_ALLOW_LIVE=0. Set RAZORPAY_KEY_ID to the test key ID, RAZORPAY_KEY_SECRET to the corresponding secret and RAZORPAY_WEBHOOK_SECRET to a separate secret configured in the dashboard. Do not paste secrets into chat. Restart the app. Use an administrator-created product with explicit stock.
+2. Enable automatic capture in the merchant dashboard. Configure the HTTPS endpoint /payments/webhook with payment.captured, payment.failed, refund.processed and refund.failed. Preserve the raw body and X-Razorpay-Signature. Return a retryable failure if the app is offline. Never exempt other routes from CSRF for this integration.
+3. Log in as an owner, add a tracked product, supply delivery details, choose Razorpay and place an order. The app saves the cart snapshot and reservation before creating a gateway order. Compare the amount in the Razorpay dashboard (INR paise) to the internal order total in rupees. Open Checkout and use only provider-approved test instruments. Check a capture, decline, cancellation, delayed webhook, signature mismatch and duplicate delivery. A dismissed popup keeps the order pending until cancellation, expiry or verification.
+4. The server verifies the signature using its stored order ID, fetches the payment and checks payment ID, currency, amount and capture. Authenticated webhook events reconcile independently. The order page can query the gateway for a captured payment. Only a confirmed COD order or verified capture removes the ordered quantities. COD remains due until collection is recorded. Late captures require manual reconciliation. Never resubmit a refund after a timeout without checking the provider.
+5. Request a refund from a confirmed paid order and approve from /manage only after checking return eligibility. Verify the gateway refund and internal status. Only full refunds are supported. Refund submission is distinct from processing. Reconcile stock separately after inspecting returned goods.
+6. **No external transaction is verified here.** Before live enablement, complete the merchant test matrix and obtain release approval. Separate live and test databases, use live-specific credentials and webhook secret, set RAZORPAY_MODE=live, PAWLIFE_ALLOW_LIVE=1, PAWLIFE_DEMO=0, a persistent SECRET_KEY and HTTPS_ONLY=1. Restart all workers and verify the account, environment and webhook URL. Disable the live flag to stop new live gateway operations and arrange manual reconciliation of outstanding transactions before rotating credentials. Do not switch modes with pending payments.
+
+Official integration references include [Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/), [webhook validation](https://razorpay.com/docs/webhooks/validate-test/) and [normal refunds](https://razorpay.com/docs/api/refunds/create-normal/).
+
+### Validation commands
+
+Use an isolated environment with LOCAL_LLM_ENABLED=0 and no real merchant or SMTP credentials. Keep default demo settings for the historical fixtures. Run `python -m pytest tests -q` then `python -m pytest tests/browser_store.py tests/browser_live.py -q` with Playwright and Chrome installed. The browser suite disables external requests. The gateway tests use local signatures with SDK network calls replaced by deterministic fixtures. They do not establish live payment readiness.

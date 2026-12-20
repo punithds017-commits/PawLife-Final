@@ -46,5 +46,11 @@
 <form class="card" action="/new" method="post">{% include 'token.html' %}<h3>Coordinate with other hospitals</h3><input type="hidden" name="parent" value="{{ c.id }}"><select name="category">{% for r in resources %}<option>{{ r.name }}</option>{% endfor %}</select><label>Resource needs without patient identifiers<textarea name="details" required></textarea></label><label><input type="checkbox" name="validated" required>Requirement validated</label><button class="btn">Request help</button></form>{% endif %}
 {% elif own and c.kind=='service' and c.status=='completed' and not c.rating %}
 <form class="card" method="post">{% include 'token.html' %}<label>Rating out of five<input type="number" min="1" max="5" name="rating" required></label><label>Review<input name="note" required></label><button class="btn" name="action" value="review">Submit review</button></form>{% endif %}
+{% if c.category=='Diagnostics' %}
+<h2>Laboratory</h2>
+{% set can_edit=primary and c.status in ['accepted','scheduled','ongoing'] %}
+{% if can_edit %}<form class="card" method="post">{% include 'token.html' %}<label>Test<input name="test" required></label><label>Specimen reference<input name="specimen" required></label><button class="btn" name="action" value="lab">Log specimen</button></form>{% endif %}
+{% for l in labs %}<article class="card">{{ l.test }} &middot; {{ l.specimen }}<p>{{ l.report or 'Report pending' }}</p>
+{% if can_edit and not l.reported %}<form method="post">{% include 'token.html' %}<input name="lab" type="hidden" value="{{ l.id }}"><label>Verified report<textarea name="report" required></textarea></label><button class="btn" name="action" value="report">Release report</button></form>{% endif %}</article>{% endfor %}{% endif %}
 <h2>Timeline</h2>{% for e in events %}<p>{{ e.created }} UTC &middot; {{ e.name }} &middot; {{ e.message }}</p>{% endfor %}
 {% endblock %}

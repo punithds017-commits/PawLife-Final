@@ -1,0 +1,10 @@
+{% extends 'base.html' %}{% block body %}
+<a href="/cart">Return to checkout</a><h1>Delivery addresses</h1>
+<div class="tiles">{% for a in addresses %}<article class="card">
+{% if a.preferred %}<span class="tag">Default</span>{% endif %}
+<p>{{ a.address }}, {{ a.city }}, {{ a.region }} {{ a.pin }}<br>{{ a.phone }}</p>
+<a href="/addresses?edit={{ a.id }}">Edit</a> &middot; <a href="/cart?address={{ a.id }}">Use at checkout</a></article>{% endfor %}</div>
+<form method="post" class="card">{% include 'token.html' %}<h2>{{ 'Edit address' if item else 'Add address' }}</h2>
+{% if item %}<input type="hidden" name="id" value="{{ item.id }}">{% endif %}
+{% for k in ['phone','address','city','region','pin'] %}<label>{{ k|title }}<input name="{{ k }}" required value="{{ item[k] if item else '' }}" {% if k=='phone' %}pattern="[6-9][0-9]{9}"{% elif k=='pin' %}pattern="[1-9][0-9]{5}"{% endif %}></label>{% endfor %}
+<label class="check"><input type="checkbox" name="preferred" {{ 'checked' if item and item.preferred }}>Default delivery address</label><button class="btn">Save address</button></form>{% endblock %}
