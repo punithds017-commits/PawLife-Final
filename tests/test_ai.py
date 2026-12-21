@@ -26,6 +26,7 @@ def client(tmp_path, monkeypatch):
     pawapp.init_db()
     c = sqlite3.connect(db); c.executescript(ai_routes.AI_SCHEMA); c.close()
     monkeypatch.setattr(config, "LLM_API_KEY", "")
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "")
     monkeypatch.setattr(config, "IMAGE_INFERENCE_URL", "")
     ai_routes._hits.clear()
     pawapp.app.config["TESTING"] = True

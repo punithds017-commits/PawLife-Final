@@ -1,3 +1,19 @@
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Kannada:wght@400;600&display=swap');
+.ai-page, .ai-page :is(select,textarea,.msg,#result,.notice) {
+  font-family: system-ui, 'Noto Sans Kannada', sans-serif;
+  overflow-wrap: anywhere;
+}
+.ai-options { margin-bottom: 1rem; }
+.ai-options select, #image-question { width: 100%; max-width: 100%; box-sizing: border-box; }
+.screen-grid > *, #screen-form, .signs, .check-row > span { min-width: 0; }
+.ai-page .preview-box { width: 100%; grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
+.ai-page .signs legend { max-width: 100%; white-space: normal; }
+#screen-form input.visually-hidden {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  clip-path: inset(50%); overflow: hidden; border: 0;
+}
+.ai-page .screen-grid select { max-width: 100%; }
+#result .analysis { white-space: pre-wrap; line-height: 1.75; }
 /* AI assistant + image screening. Built on the existing PawLife tokens in style.css. */
 
 /* ---- AI mode status badges ---- */

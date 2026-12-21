@@ -44,6 +44,16 @@
 
   function setFile(f) {
     if (!f) return;
+    if (btn.disabled) return;
+    resultBox.hidden = true;
+    document.getElementById('consent').checked = false;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type) ||
+        f.size > Number(fileInput.dataset.limit) * 1024 * 1024 || !f.size) {
+      chosen = null;
+      preview.textContent = '';
+      return showError(aiLanguage.text('Choose a JPEG, PNG or WebP within the size limit.',
+        'ನಿಗದಿತ ಗಾತ್ರದೊಳಗಿನ JPEG, PNG ಅಥವಾ WebP ಚಿತ್ರ ಆಯ್ಕೆಮಾಡಿ.'));
+    }
     chosen = f;
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     objectUrl = URL.createObjectURL(f);
@@ -53,6 +63,58 @@
     img.alt = 'Preview of the photo you chose';
     preview.appendChild(img);
     showError('');
+  }
+
+  document.addEventListener('paste', event => {
+    const image = Array.from(event.clipboardData?.files || []).find(f => f.type.startsWith('image/'));
+    if (image) {
+      event.preventDefault();
+      setFile(image);
+    }
+  });
+
+  const capture = document.getElementById('screen-btn');
+  capture.hidden = !navigator.mediaDevices?.getDisplayMedia;
+  capture.addEventListener('click', async () => {
+    if (btn.disabled || capture.disabled) return;
+    let stream;
+    capture.disabled = true;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const video = document.createElement('video');
+      video.muted = true;
+      video.srcObject = stream;
+      await video.play();
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0);
+      canvas.toBlob(blob => setFile(blob), 'image/jpeg', 0.94);
+    } catch {
+      showError(aiLanguage.text('Screen capture cancelled or unavailable.', 'ಪರದೆ ಸೆರೆಹಿಡಿಯಲು ಸಾಧ್ಯವಾಗಿಲ್ಲ.'));
+    } finally {
+      stream?.getTracks().forEach(track => track.stop());
+      capture.disabled = false;
+    }
+  });
+
+  async function compressed(file) {
+    if (file.size < 1024 * 1024 || !window.createImageBitmap) return file;
+    const bitmap = await createImageBitmap(file);
+    try {
+      const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = 'white';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+      return blob && blob.size < file.size ? blob : file;
+    } finally {
+      bitmap.close();
+    }
   }
 
   // ---- File input (choose from gallery) ----
@@ -194,6 +256,11 @@
     resultBox.textContent = '';
     resultBox.hidden = false;
 
+    if (d.analysis) {
+      resultBox.appendChild(el('p', d.analysis, 'analysis'));
+      return;
+    }
+
     // Species mismatch warning (soft — still show the result)
     if (d.species_warning) {
       const warn = el('div', null, 'notice warning-banner');
@@ -274,37 +341,46 @@
   form.addEventListener('submit', async function (e) {
     e.preventDefault();
     showError('');
-    if (!species.value) return showError('Choose dog or cat.');
-    if (!chosen)        return showError('Choose or take a photo first.');
+    if (btn.disabled) return;
+    if (!aiLanguage.value && !species.value) return showError('Choose dog or cat.');
+    if (!chosen)        return showError(aiLanguage.text('Choose or take a photo first.', 'ಮೊದಲು ಚಿತ್ರ ಆಯ್ಕೆಮಾಡಿ.'));
     if (!document.getElementById('consent').checked)
-      return showError('Tick the box to agree to send the photo.');
+      return showError(aiLanguage.text('Tick the box to agree to send the photo.', 'ಚಿತ್ರ ಕಳುಹಿಸಲು ಒಪ್ಪಿಗೆ ನೀಡಿ.'));
 
     const fd = new FormData();
-    fd.append('image', chosen, 'photo');
+    if (aiLanguage.value) {
+      fd.append('language', aiLanguage.value);
+      fd.append('message', document.getElementById('image-question').value);
+    }
     fd.append('species', species.value);
     if (pet.value) fd.append('pet_id', pet.value);
     form.querySelectorAll('input[name="signs"]:checked').forEach(function (c) {
       fd.append('signs', c.value);
     });
 
+    emergency.hidden = !fd.has('signs');
+    emergency.textContent = aiLanguage.text('Emergency signs selected. Contact a vet immediately.',
+      'ತುರ್ತು ಲಕ್ಷಣಗಳಿವೆ. ಕೂಡಲೇ ಪಶುವೈದ್ಯರನ್ನು ಸಂಪರ್ಕಿಸಿ.');
     btn.disabled = true; btn.textContent = 'Analysing…';
     resultBox.hidden = false;
     resultBox.setAttribute('aria-busy', 'true');
     resultBox.textContent = 'Analysing your photo…';
 
     try {
+      const image = await compressed(chosen).catch(() => chosen);
+      fd.append('image', image, 'photo');
       const res = await fetch('/api/ai/image-screening', {
         method: 'POST',
-        headers: { 'X-CSRF-Token': csrf },
+        headers: { 'X-CSRF-Token': csrf, 'X-Language': aiLanguage.value || 'en' },
         body: fd
       });
       const d = await res.json().catch(function () { return {}; });
       if (!res.ok) {
         resultBox.hidden = true;
-        return showError(d.error || 'Something went wrong. Please try again.');
+        return showError(d.error || aiLanguage.server);
       }
       emergency.hidden = !d.emergency;
-      if (d.emergency) {
+      if (d.emergency && !d.analysis) {
         emergency.textContent = '';
         emergency.appendChild(el('strong', 'This may be an emergency.'));
         d.emergency_message.split('\n\n').forEach(function (p) {
@@ -316,7 +392,7 @@
       loadHistory();
     } catch (err) {
       resultBox.hidden = true;
-      showError('Could not reach PawLife. Check your internet connection and try again.');
+      showError(aiLanguage.network);
     } finally {
       btn.disabled = false;
       btn.textContent = 'Analyse photo';

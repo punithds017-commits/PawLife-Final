@@ -3,11 +3,15 @@ import os
 
 try:  # optional: load a local .env file
     from dotenv import load_dotenv
-    load_dotenv()
+    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"), encoding="utf-8-sig")
 except ImportError:
     pass
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+if GEMINI_API_KEY == "your_api_key_here":
+    GEMINI_API_KEY = ""
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite").strip()
 
 
 def _int(name, default):

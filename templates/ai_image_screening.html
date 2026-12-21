@@ -7,22 +7,25 @@
       <h1>Photo health check</h1>
       <p class="muted">Upload a clear photo of the area you are worried about. The result is a cautious visual check, not a diagnosis.</p>
     </div>
-    {% if model_ready and not model_is_demo %}
+    {% if gemini_ready %}
+      <span class="model-badge model-badge--hosted">Gemini Flash-Lite</span>
+    {% elif model_ready and not model_is_demo %}
       <span class="offline-badge">✅ Trained model active</span>
     {% elif model_ready and model_is_demo %}
-      <span class="offline-badge demo-badge">⚠ Demo model active</span>
+      <span class="offline-badge demo-badge">⚠ Original demo model</span>
     {% endif %}
   </section>
 
-  {% if model_is_demo %}
+  {% include "_ai_language.html" %}
+  {% if not gemini_ready and model_is_demo %}
   <div class="notice warning-banner" role="alert">
-    <strong>Demo model active — results are not meaningful.</strong>
+    <strong>Original demo model — results are not meaningful.</strong>
     The current model uses random weights and cannot assess your pet's photo.
     All predictions shown are placeholder values only.
     To enable real screening, follow <code>training/README.md</code> and run
     <code>training\auto_train.bat</code> (Windows) or <code>bash training/auto_train.sh</code> (Mac/Linux).
   </div>
-  {% elif not model_ready %}
+  {% elif not gemini_ready and not model_ready %}
   <p class="notice">The image model is not configured. Photos are checked for quality only.
     See <code>training/README.md</code> to train and enable the model.</p>
   {% endif %}
@@ -34,7 +37,7 @@
       <div>
         <label for="species">Species
           <select id="species" name="species" required>
-            <option value="">Choose one</option><option value="dog">Dog</option><option value="cat">Cat</option>
+            <option value="">Optional for Gemini</option><option value="dog">Dog</option><option value="cat">Cat</option>
           </select>
         </label>
         <label for="pet">Pet (optional)
@@ -44,16 +47,20 @@
           </select>
         </label>
         <div class="file-row">
-          <label class="btn alt" for="file">Choose photo</label>
+          <label class="btn alt" for="file">Upload image</label>
+          <button class="btn alt" type="button" id="screen-btn">Capture screen</button>
           <button class="btn alt" type="button" id="camera-btn">Take photo</button>
         </div>
-        <input class="visually-hidden" type="file" id="file" accept="image/jpeg,image/png,image/webp">
+        <input class="visually-hidden" type="file" id="file" data-limit="{{ max_mb }}" accept="image/jpeg,image/png,image/webp">
         <input class="visually-hidden" type="file" id="camera-fallback" accept="image/*" capture="environment">
         <p class="muted">JPEG, PNG or WebP, up to {{ max_mb }} MB. Good light, in focus, affected area filling the frame.</p>
       </div>
       <div class="preview-box" id="preview" aria-live="polite">No photo chosen</div>
     </div>
 
+    <label>Question for Gemini (optional)
+      <textarea id="image-question" rows="2" maxlength="{{ config_chars }}" placeholder="Paste an image here or ask about a photo, screenshot, report or prescription"></textarea>
+    </label>
     <fieldset class="signs">
       <legend>Is your pet showing any of these right now?</legend>
       {% for key, text in signs.items() %}
@@ -62,9 +69,9 @@
     </fieldset>
 
     <label class="check-row"><input type="checkbox" id="consent" required>
-      <span>I agree to send this photo to PawLife's image-analysis service.
-      {% if store_images %}The photo is kept privately in my account until I delete it.{% else %}The photo is not kept after the result is shown.{% endif %}
-      The result is saved in my history until I delete it.</span></label>
+      <span>I agree to send this photo to PawLife and the selected analysis service (Google Gemini by default).
+      {% if store_images %}The photo is kept privately in my account until I delete it.{% else %}PawLife does not store this image.{% endif %}
+      Screening metadata is saved in my history.</span></label>
 
     <button class="btn" id="analyse" type="submit">Analyse photo</button>
     <p id="form-error" class="notice danger" role="alert" hidden></p>

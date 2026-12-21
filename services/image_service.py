@@ -30,6 +30,8 @@ def prepare_image(data):
     try:
         probe = Image.open(io.BytesIO(data))
         fmt = probe.format
+        if probe.width * probe.height > config.MAX_IMAGE_PIXELS or fmt not in ALLOWED_FORMATS:
+            raise ImageRejected("Unsupported format or image dimensions.")
         probe.verify()
         img = Image.open(io.BytesIO(data))
         img.load()
@@ -40,7 +42,7 @@ def prepare_image(data):
     if min(img.size) < config.MIN_IMAGE_SIDE:
         raise ImageRejected(f"The photo is too small. Use one at least {config.MIN_IMAGE_SIDE} pixels wide and tall.")
     img = ImageOps.exif_transpose(img).convert("RGB")   # fixes rotation; re-encoding drops EXIF/GPS
-    img.thumbnail((1024, 1024))
+    img.thumbnail((2048, 2048))
     out = io.BytesIO()
     img.save(out, "JPEG", quality=90)
     return out.getvalue(), quality_problem(img)

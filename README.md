@@ -37,7 +37,46 @@ See IMPLEMENTATION_PLAN.md for scope and outstanding rollout work.
 
 ## AI features
 
-Both features work **fully offline** — no API key or internet connection required.
+### Gemini setup
+
+Use a **free-tier project with billing disabled** in [Google AI Studio](https://aistudio.google.com/apikey).
+Install requirements in Python 3.12. On Windows from the project directory run
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements.txt
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Edit the ignored `.env` beside `app.py`. Preserve any other keys. Set
+`GEMINI_API_KEY` to your key and `GEMINI_MODEL=gemini-3.1-flash-lite`.
+Existing process variables take precedence. Restart with
+`.\.venv\Scripts\python app.py` and open http://127.0.0.1:5000.
+Flask serves the Jinja templates and static assets directly. There is no frontend build step.
+
+The [model](https://aistudio.google.com/docs/models/gemini-3.1-flash-lite)
+accepts text and images. The other allowed model is gemini-3.5-flash-lite.
+Check [free availability](https://ai.google.dev/gemini-api/docs/pricing) for your project.
+PawLife cannot determine the billing status of an arbitrary key. It never enables billing,
+tries another provider on errors or retries a 429. Wait for quota reset. Each process
+limits chat and images per user per minute. Transient failures get up to two retries
+with backoff and 25-second SDK timeouts. Output is capped at 2048 tokens.
+
+Choose Auto Detect, English or ಕನ್ನಡ on either AI page. The browser remembers your choice.
+Auto asks Gemini to use Kannada script for Kannada, mixed or Kanglish questions.
+Chat sends up to six recent messages, the question and selected species. Chat history is
+saved in your account. On Photo health check, upload a JPEG, PNG or WebP, paste an image,
+take a photo or explicitly share a screen for one frame on HTTPS or localhost where supported.
+For reports or prescriptions upload a readable screenshot. Check the preview, add a question,
+give consent and submit. Only screening metadata is saved by default. Google may use free-tier
+inputs and outputs for product improvement. Remove personal and sensitive information.
+Confirm extracted text with the original and consult a vet for medical decisions.
+
+### Original English tools
+
+Without a key, select the original tools checkbox to use the existing configuration.
+Leave other hosted provider variables unset for local operation. The included demo
+classifier is unsuitable for medical decisions. The following details describe this mode.
 
 ### AI assistant (`/ai/assistant`)
 - 88-entry reviewed FAQ covering dogs and cats: feeding, symptoms, vaccines, grooming, parasite control, dental care, toxic foods, behaviour, senior care, PawLife navigation, and more.
@@ -89,7 +128,7 @@ Tests cover safety rules, BM25 retrieval, offline chat, ONNX inference, image qu
 - Every AI API requires login plus a CSRF token.
 - Users can only read or delete their own history.
 - Image EXIF/GPS metadata is stripped on upload; images are discarded after the result unless `STORE_IMAGES=1`.
-- Results always include a disclaimer and a link to book a vet consultation.
+- Gemini is instructed to include a veterinary disclaimer.
 
 ## Before going live
 - Have a vet review `ai/knowledge_base.json` and fill in `source`, `reviewed_on` and `reviewer` fields.
@@ -118,4 +157,4 @@ Browser request forms generate a submission key. Clients posting to /new should 
 - Select a hospital and an open time for General. Accept, book, change slots and cancel. Verify both calendars and released slots. A requested time is a preference until the provider books it. Veterinary slots are point times and professional appointments use listing duration. Working-hours text is informational.
 - Request Walking, offer a quote, choose a professional and confirm a proposed change. Start, finish, confirm and review. Check both calendars, notices and read counts. Quotes are estimates. Try a different account on the case URL to check denial.
 
-Run `python -m pytest tests -q` for the isolated suite. For the optional browser check, install Playwright in the test environment with `python -m pip install playwright` and use installed Chrome. Run `python -m pytest tests/browser_live.py -q -s`. Set LOCAL_LLM_ENABLED=0 for the lightweight test configuration. Browser tests use disposable users on a loopback server.
+Run `python -m pytest tests -q` for the isolated suite. Gemini SDK requests are intercepted locally in tests. Run `python -m pytest tests/browser_gemini.py -q` with Playwright and Chrome for mobile checks. For the optional browser check, install Playwright in the test environment with `python -m pip install playwright` and use installed Chrome. Run `python -m pytest tests/browser_live.py -q -s`. Set LOCAL_LLM_ENABLED=0 for the lightweight test configuration. Browser tests use disposable users on a loopback server.

@@ -1,0 +1,15 @@
+<div class="card ai-options">
+  <label>Response language · ಉತ್ತರದ ಭಾಷೆ
+    <select id="ai-language">
+      <option value="auto">Auto Detect</option>
+      <option value="en">English</option>
+      <option value="kn">ಕನ್ನಡ (Kannada)</option>
+    </select>
+  </label>
+  {% if not gemini_ready %}
+    <p class="muted">Gemini needs a server API key. Gemini ಬಳಸಲು ಸರ್ವರ್‌ನಲ್ಲಿ API ಕೀ ಸೇರಿಸಿ.</p>
+    <label class="check-row"><input type="checkbox" id="legacy-ai"> Use the original English tools without Gemini</label>
+  {% endif %}
+  <p class="muted">Gemini receives your question, recent chat context or uploaded image. Google may use free-tier data to improve its products. Remove personal details first.</p>
+</div>
+<script src="{{ url_for('static', filename='js/ai-language.js') }}" defer></script>

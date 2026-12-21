@@ -3,11 +3,12 @@ Wired into app.py with init_ai(); the existing modules are not touched."""
 import secrets, sqlite3, time, hmac, datetime as dt
 from collections import defaultdict, deque
 from functools import wraps
+from threading import Lock
 from flask import Blueprint, g, jsonify, render_template, request, session, redirect, url_for, flash
 
 import config
 from ai import safety
-from services import chat_service, image_service, storage_service
+from services import gemini, chat_service, image_service, storage_service
 
 AI_SCHEMA = """
 CREATE TABLE IF NOT EXISTS ai_conversations(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), created_at TEXT, updated_at TEXT);
@@ -22,6 +23,25 @@ CREATE INDEX IF NOT EXISTS idx_ai_img_user ON ai_image_analyses(user_id);
 """
 
 _hits = defaultdict(deque)
+_active = set()
+_guard = Lock()
+
+
+def single_request(view):
+    """One simultaneous AI submission per account and tool in this worker."""
+    @wraps(view)
+    def guarded():
+        key = (g.user["id"], view.__name__)
+        with _guard:
+            if key in _active:
+                raise gemini.Failure("rate", 429)
+            _active.add(key)
+        try:
+            return view()
+        finally:
+            with _guard:
+                _active.discard(key)
+    return guarded
 
 
 def _rate_limited(key, limit):
@@ -48,7 +68,20 @@ def init_ai(app, db_path, get_db):
     con.executescript(AI_SCHEMA)
     con.commit(); con.close()
     app.config["MAX_CONTENT_LENGTH"] = (config.MAX_IMAGE_MB + 1) * 1024 * 1024
+    app.json.ensure_ascii = False
     bp = Blueprint("ai", __name__)
+
+    @bp.context_processor
+    def ai_settings():
+        return {"gemini_ready": bool(config.GEMINI_API_KEY)}
+
+    @bp.errorhandler(gemini.Failure)
+    def gemini_error(exc):
+        data = request.get_json(silent=True) or request.form
+        if not hasattr(data, "get"):
+            data = {}
+        return _err(gemini.localized(exc.code, data.get("language", "auto"),
+                                     str(data.get("message", ""))), exc.status)
 
     @app.context_processor
     def _csrf():
@@ -58,7 +91,7 @@ def init_ai(app, db_path, get_db):
     @bp.app_errorhandler(413)
     def _too_big(_):
         if request.path.startswith("/api/ai/"):
-            return _err(f"The photo is larger than {config.MAX_IMAGE_MB} MB.", 413)
+            return _err(gemini.localized("image", request.headers.get("X-Language")), 413)
         return "Request too large", 413
 
     def api(f):
@@ -122,16 +155,19 @@ def init_ai(app, db_path, get_db):
         _model_ready = local_model.model_available() or bool(config.IMAGE_INFERENCE_URL)
         _model_is_demo = local_model.is_demo_model()
         return render_template("ai_image_screening.html", pets=my_pets(), signs=safety.EMERGENCY_SIGNS,
-                               max_mb=config.MAX_IMAGE_MB, store_images=config.STORE_IMAGES,
+                               config_chars=config.CHAT_MAX_CHARS, max_mb=config.MAX_IMAGE_MB, store_images=config.STORE_IMAGES,
                                model_ready=_model_ready, model_is_demo=_model_is_demo)
 
     # ---- chat ----------------------------------------------------------------
     @bp.post("/api/ai/chat")
     @api
+    @single_request
     def chat():
         if _rate_limited(("chat", g.user["id"]), config.CHAT_RATE_PER_MIN):
-            return _err("You are sending messages too quickly. Wait a moment.", 429)
+            raise gemini.Failure("rate", 429)
         data = request.get_json(silent=True) or {}
+        if not isinstance(data, dict):
+            return _err("Invalid request", 400)
         try:
             message = chat_service.clean_message(data.get("message"))
         except chat_service.ChatInputError as e:
@@ -148,19 +184,28 @@ def init_ai(app, db_path, get_db):
                 if isinstance(conv_id, int) else None
             if not ok:
                 return _err("Conversation not found.", 404)
-        else:
-            conv_id = db.execute("INSERT INTO ai_conversations(user_id,created_at,updated_at) VALUES(?,?,?)",
-                                 (uid, _now(), _now())).lastrowid
+
         # History comes from the server, so the browser cannot forge assistant turns.
         history = [dict(r) for r in db.execute(
             "SELECT role, content FROM ai_messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?",
             (conv_id, config.CHAT_HISTORY_TURNS))][::-1]
-        result = chat_service.answer(message, history, pet)
+        if config.GEMINI_API_KEY or "language" in data:
+            lang = data.get("language", "auto")
+            if lang not in ("auto", "kn", "en"):
+                return _err("Invalid language", 400)
+            reply = gemini.generate(message, lang, history, species=pet["pet_type"].lower() if pet else "")
+            result = dict(reply=reply, source="gemini", disclaimer="",
+                          urgency="emergency" if safety.is_emergency(message) else "routine")
+        else:
+            result = chat_service.answer(message, history, pet)
+        if not conv_id:
+            conv_id = db.execute("INSERT INTO ai_conversations(user_id,created_at,updated_at) VALUES(?,?,?)",
+                                 (uid, _now(), _now())).lastrowid
         db.execute("INSERT INTO ai_messages(conversation_id,role,content,created_at) VALUES(?,?,?,?)", (conv_id, "user", message, _now()))
         db.execute("INSERT INTO ai_messages(conversation_id,role,content,created_at) VALUES(?,?,?,?)", (conv_id, "assistant", result["reply"], _now()))
         db.execute("UPDATE ai_conversations SET updated_at=? WHERE id=?", (_now(), conv_id))
         db.commit()
-        return jsonify({"reply": result["reply"], "urgency": result["urgency"],
+        return jsonify({"source": result.get("source"), "reply": result["reply"], "urgency": result["urgency"],
                         "disclaimer": result["disclaimer"], "conversation_id": conv_id,
                         "follow_up": result.get("follow_up", []),
                         "topic": result.get("topic", "")})
@@ -168,11 +213,17 @@ def init_ai(app, db_path, get_db):
     # ---- image screening -----------------------------------------------------
     @bp.post("/api/ai/image-screening")
     @api
+    @single_request
     def screening():
         if _rate_limited(("img", g.user["id"]), config.IMAGE_RATE_PER_MIN):
-            return _err("Too many uploads. Wait a minute and try again.", 429)
+            raise gemini.Failure("rate", 429)
         species = (request.form.get("species") or "").lower()
-        if species not in image_service.SPECIES:
+        use_gemini = bool(config.GEMINI_API_KEY) or "language" in request.form
+        lang = request.form.get("language", "auto")
+        question = request.form.get("message", "").strip()
+        if lang not in ("auto", "kn", "en") or len(question) > config.CHAT_MAX_CHARS:
+            return _err("Invalid language or question length", 400)
+        if species not in image_service.SPECIES and not (use_gemini and not species):
             return _err("Choose dog or cat. Other species are not supported yet.", 400)
         try:
             pet = owned_pet(request.form.get("pet_id"))
@@ -180,14 +231,22 @@ def init_ai(app, db_path, get_db):
             return _err("That pet was not found on your account.", 404)
         f = request.files.get("image")
         if not f:
-            return _err("Choose a photo to upload.", 400)
+            raise gemini.Failure("image", 400)
         try:
             jpeg, issue = image_service.prepare_image(f.read(config.MAX_IMAGE_MB * 1024 * 1024 + 1))
         except image_service.ImageRejected as e:
+            if use_gemini:
+                raise gemini.Failure("image", 400)
             return _err(str(e), 400)
-
-        result = image_service.screen(jpeg, species, issue)
         signs = [s for s in request.form.getlist("signs") if s in safety.EMERGENCY_SIGNS]
+        if use_gemini:
+            if signs:
+                question += "\nEmergency signs: " + ", ".join(safety.EMERGENCY_SIGNS[s] for s in signs)
+            analysis = gemini.generate(question, lang, jpeg=jpeg, species=species)
+            result = dict(status="Gemini", analysis=analysis, predicted_category=None,
+                          model_score=None, uncertain=True, model_version=config.GEMINI_MODEL)
+        else:
+            result = image_service.screen(jpeg, species, issue)
         result["emergency"] = bool(signs)
         result["emergency_message"] = safety.EMERGENCY_REPLY if signs else None
         result["disclaimer"] = "AI-assisted image screening only. It is not a veterinary diagnosis."

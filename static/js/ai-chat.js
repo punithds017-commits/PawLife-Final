@@ -134,11 +134,11 @@
       const res = await fetch('/api/ai/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-        body: JSON.stringify({ message: text, pet_id: pet ? parseInt(pet, 10) : null, conversation_id: conversationId })
+        body: JSON.stringify({ language: aiLanguage.value, message: text, pet_id: pet ? parseInt(pet, 10) : null, conversation_id: conversationId })
       });
       const data = await res.json().catch(function () { return {}; });
       typing.remove();
-      if (!res.ok) { showError(data.error || 'Something went wrong. Please try again.', res.status >= 500 || res.status === 429 ? text : null); return; }
+      if (!res.ok) { showError(data.error || aiLanguage.server, res.status >= 500 || res.status === 429 ? text : null); return; }
       conversationId = data.conversation_id;
       const isEmergency = data.urgency === 'emergency';
       emergency.hidden = !isEmergency;
@@ -146,6 +146,7 @@
 
       // Source badge — shows AI mode (Local AI / Fine-tuned / FAQ / Hosted AI)
       var sourceCfg = {
+        gemini: { cls: 'source-badge--hosted', label: 'Gemini' },
         'local_llm_finetuned': { cls: 'source-badge--finetuned', label: '✦ Fine-tuned AI' },
         'local_llm':           { cls: 'source-badge--local',     label: '🧠 Local AI' },
         'model':               { cls: 'source-badge--hosted',    label: '☁ Hosted AI' },
@@ -185,7 +186,7 @@
       }
     } catch (e) {
       typing.remove();
-      showError('Could not reach PawLife. Check your internet connection. If your pet needs urgent care, contact a vet directly.', text);
+      showError(aiLanguage.network, text);
     } finally { setBusy(false); input.focus(); }
   }
 
@@ -195,6 +196,7 @@
   }
 
   async function clearConversation() {
+    if (busy) return;
     if (conversationId) {
       const res = await fetch('/api/ai/history/chat-' + conversationId, { method: 'DELETE', headers: { 'X-CSRF-Token': csrf } });
       if (!res.ok && res.status !== 404) { showError('Could not clear the conversation. Try again.'); return; }
@@ -220,7 +222,7 @@
 
   sendBtn.addEventListener('click', function () { send(input.value); });
   input.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input.value); }
+    if (!e.isComposing && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input.value); }
   });
   input.addEventListener('input', updateCounter);
   document.getElementById('clear').addEventListener('click', clearConversation);
@@ -328,8 +330,7 @@
       input.value = prefill;
       input.focus();
       updateCounter();
-      // Auto-send after a short pause so user sees what will be asked
-      setTimeout(function () { send(prefill); input.value = ''; }, 400);
+      // Wait for explicit submission before sending context to Gemini.
     }, 100);
   }
 
@@ -385,6 +386,7 @@
     };
 
     micBtn.addEventListener('click', function () {
+      recog.lang = aiLanguage.value === 'kn' ? 'kn-IN' : 'en-US';
       if (listening) { recog.abort(); } else { input.value = ''; recog.start(); }
     });
   })();
