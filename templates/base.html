@@ -91,4 +91,5 @@
     setTimeout(function() { t.classList.remove('toast-show'); }, 4000);
   });
 </script>
+{% if g.user and g.user.role=='owner' and request.endpoint!='ai.assistant' %}<a class="ai-launch" href="/ai/assistant" aria-label="Open PawLife AI">&#10022; PawLife AI</a>{% endif %}
 <script src="/static/network.js"></script></body></html>

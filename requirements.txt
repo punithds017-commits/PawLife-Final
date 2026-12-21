@@ -17,3 +17,4 @@ onnx>=1.14         # needed only for the smoke-test model builder; safe to remov
 # accelerate>=0.26
 razorpay>=2.0.2,<3
 qrcode>=8,<9
+google-genai>=3.12,<4

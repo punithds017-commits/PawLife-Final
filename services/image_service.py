@@ -21,7 +21,7 @@ class ImageRejected(ValueError):
     """The upload cannot be used; the message is safe to show the user."""
 
 
-def prepare_image(data):
+def prepare_image(data, *, document=False):
     """Decode, validate, strip metadata and re-encode as JPEG. Returns (jpeg_bytes, quality_problem|None)."""
     if not data:
         raise ImageRejected("Choose a photo to upload.")
@@ -30,9 +30,15 @@ def prepare_image(data):
     try:
         probe = Image.open(io.BytesIO(data))
         fmt = probe.format
+        if fmt not in ALLOWED_FORMATS or getattr(probe, "is_animated", False):
+            raise ImageRejected("Use a still JPEG, PNG or WebP image.")
+        if probe.width * probe.height > config.MAX_IMAGE_PIXELS:
+            raise ImageRejected("Image exceeds the allowed pixel count.")
         probe.verify()
         img = Image.open(io.BytesIO(data))
         img.load()
+    except ImageRejected:
+        raise
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError, ValueError):
         raise ImageRejected("That file is not a readable JPEG, PNG or WebP image.")
     if fmt not in ALLOWED_FORMATS:
@@ -40,7 +46,7 @@ def prepare_image(data):
     if min(img.size) < config.MIN_IMAGE_SIDE:
         raise ImageRejected(f"The photo is too small. Use one at least {config.MIN_IMAGE_SIDE} pixels wide and tall.")
     img = ImageOps.exif_transpose(img).convert("RGB")   # fixes rotation; re-encoding drops EXIF/GPS
-    img.thumbnail((1024, 1024))
+    img.thumbnail((2048, 2048) if document else (1024, 1024))
     out = io.BytesIO()
     img.save(out, "JPEG", quality=90)
     return out.getvalue(), quality_problem(img)
@@ -133,7 +139,6 @@ def _check_species(jpeg_bytes, claimed_species: str) -> str | None:
         conf = result["confidence"]
         # Only warn when we're confident enough (>= 65 %) and species differs
         if conf >= 0.65 and detected != claimed_species:
-            other = "cat" if claimed_species == "dog" else "dog"
             return (
                 f"The photo looks like a <strong>{detected}</strong> ({conf:.0%} confidence) "
                 f"but you selected <strong>{claimed_species}</strong>. "
@@ -170,7 +175,6 @@ def screen(jpeg_bytes, species, quality_issue=None):
     # --- 2. Remote inference service (optional) ----------------------------------
     if config.IMAGE_INFERENCE_URL:
         try:
-            import requests
             payload = _run_remote(jpeg_bytes, species)
             if payload.get("status") == "unsupported":
                 return {**base, "status": "unable_to_assess",

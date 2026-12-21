@@ -68,9 +68,51 @@ See IMPLEMENTATION_PLAN.md for scope and outstanding rollout work.
 
 ## AI features
 
-Both features work **fully offline** — no API key or internet connection required.
+### PawLife AI Assistant
 
-### AI assistant (`/ai/assistant`)
+Sign in as an owner and visit /ai/assistant. Select a pet, ask in English or Kannada, and review an optional attachment before sending. Use the camera picker on supported devices, drop a photo, paste a screenshot or capture one frame of a screen or tab. Capture needs HTTPS or localhost and browser permission. Sharing ends after capture. Use a legible image of reports, not a PDF. For a fresh visual review in a follow-up, attach the image again.
+
+Auto Detect chooses a response language per message using Kannada script, common Romanized Kannada words and explicit requests such as "Explain in Kannada". Ambiguous spellings can be misclassified. The English and Kannada choices override detection and are saved per owner in this browser. Reopening a thread preserves each reply's original language. Kannada generation requires Gemini. If a narrative field uses the wrong script, PawLife retries once before returning an error. OCR retains the source language. Script checks cannot verify medical accuracy or fluency. The [Noto Sans Kannada font](https://github.com/google/fonts/tree/main/ofl/notosanskannada) is served locally under the included OFL license.
+
+#### Windows setup
+
+From the repository root, run the following in PowerShell with Python 3.12 installed.
+
+~~~powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+~~~
+
+Set GEMINI_API_KEY in the private .env file using a [Google AI Studio key](https://aistudio.google.com/apikey). Keep keys out of Git and browser code. Set GEMINI_MODEL=gemini-helium and GEMINI_TIMEOUT=35 (seconds). Check [model support](https://ai.google.dev/gemini-api/docs/latest-model) and [the official SDK](https://ai.google.dev/gemini-api/docs/libraries) if availability changes. Preserve the existing database path and application secret. Back up the database before upgrading. The application creates the additive ai_turns table on startup.
+
+~~~powershell
+.\.venv\Scripts\python.exe app.py
+~~~
+
+Open http://127.0.0.1:5000/ai/assistant after signing in. Restart after settings change. Without a Gemini key the existing English text engine and separate screening page remain available. Provider failures are surfaced to users. A quota or service error is never interpreted as a medical result.
+
+#### API and data handling
+
+Use an owner session and send the page's csrf-token meta value as X-CSRF-Token on mutations. Paths below use /api/ai as the prefix.
+
+| Method and path | Request or result |
+| --- | --- |
+| POST /chat | JSON or form message, optional language (auto, en or kn), pet_id and conversation_id. Omit conversation_id for a new chat. |
+| POST /analyze-image or /analyze-screen | Multipart image plus the same optional fields. JPEG, PNG or WebP. Defaults are 8 MB, 25 megapixels, at least 224 pixels per side. |
+| GET /history | Recent conversation and legacy screening summaries |
+| GET /history/chat-{id} | Owner's messages for the conversation |
+| DELETE /history/chat-{id} | Delete this thread and linked messages. DELETE /history alone applies to legacy screening history. |
+
+JSON results include reply, source, urgency and conversation_id. Gemini also returns structured analysis. Accept application/x-ndjson for progress, validated sections and a complete event or an error. PawLife buffers clinical text for safety checks. Stop cancels the browser request. In-flight provider work may still finish and incur charges.
+
+Gemini receives the question, up to six recent messages for the selected pet by default, selected medical profile fields and any re-encoded attachment. Redact sensitive information before sending. Google handles submitted data under the account's provider terms. PawLife retains text including extracted details in SQLite until deletion. Gemini images are not saved to the project. The tab holds the last attachment for regeneration. Review provider terms, consent, retention, backup deletion, shared rate limits across workers and veterinary safety before deployment. Automated filters cannot guarantee accuracy.
+
+#### Verification
+
+Run python -m pytest -q tests. For the optional browser test install Playwright with python -m pip install playwright and use installed Google Chrome. Run python -m pytest -q tests/browser_ai.py. Tests simulate Gemini output, screen streams and camera file selection. For live acceptance, use a test account and synthetic data, verify both languages and a legible report, check consent and cancellation on target devices, then delete the conversation.
+
+### Existing English chat without Gemini
 - 88-entry reviewed FAQ covering dogs and cats: feeding, symptoms, vaccines, grooming, parasite control, dental care, toxic foods, behaviour, senior care, PawLife navigation, and more.
 - BM25 retrieval with synonym expansion and typo tolerance — no model download needed.
 - Intent handling for greetings, navigation, PawLife features (book a consultation, paw points, photo check, shop, donation).

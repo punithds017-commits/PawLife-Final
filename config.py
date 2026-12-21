@@ -57,3 +57,8 @@ IMAGE_BLUR_THRESHOLD = _int("IMAGE_BLUR_THRESHOLD", 300)
 # Images are processed in memory and discarded unless retention is explicitly switched on.
 STORE_IMAGES = os.environ.get("STORE_IMAGES", "0") == "1"
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
+
+# Server-only Google Gen AI configuration.
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL") or "gemini-helium"
+GEMINI_TIMEOUT = max(5, min(90, _int("GEMINI_TIMEOUT", 35)))
