@@ -1,28 +1,23 @@
 {% extends "base.html" %}{% block body %}
-<section class="page-header">
-  <div>
-    <span class="eyebrow">Paw-some picks</span>
-    <h1>Shop for tails and whiskers</h1>
-  </div>
-</section>
-<p class="chips"><a class="{{ 'on' if not cat }}" href="{{ url_for('shop') }}">All</a>{% for c in cats %}<a class="{{ 'on' if c==cat }}" href="{{ url_for('shop', cat=c) }}">{{ c }}</a>{% endfor %}</p>
-<div class="shop-hero" style="background-image:url('https://images.unsplash.com/photo-1589927986089-35812388d1f4?auto=format&fit=crop&w=1400&q=80');">
-  <div class="shop-hero-overlay">
-    <div>
-      <span class="eyebrow light">Fresh finds</span>
-      <h3>Curated care for every wag and whisker.</h3>
-    </div>
-  </div>
-</div>
-<div class="grid">{% for p in items %}<div class="card product-card {% if 'Toy' in p['category'] or 'Toys' in p['category'] %}toy-highlight{% endif %}">
-  <div class="product-image" style="background-image:url('{{ p['image'] or 'https://images.unsplash.com/photo-1517849845537-4d257902454a?auto=format&fit=crop&w=900&q=80' }}');"></div>
-  <div class="product-copy">
-    <div class="product-top"><b>{{ p['name'] }}</b>{% if p['rx'] %} <span class="tag red">Rx</span>{% endif %}</div>
-    <span class="muted">{{ p['info'] }}</span>
-    <div class="product-bottom">
-      <b class="price">Rs {{ p['price'] }}</b>
-      <form method="post" action="{{ url_for('cart_add', pid=p['id']) }}"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn">Add to cart</button></form>
-    </div>
-  </div>
-</div>{% endfor %}</div>
+<section class="banner"><div><span class="eyebrow">PawLife shop</span><h1>{{'Your wishlist' if a.saved else 'Everyday pet essentials'}}</h1>
+<p>Illustrative prices in INR · Save 10% with PAW10.</p><a class="btn" href="#catalogue">Shop now {{icon('arrow')}}</a> <a class="btn alt" href="/cart">View cart ({{cart_count}})</a></div>{% include 'photos.html' %}</section>
+<div class="row">{% for pet in ['Dog','Cat','Bird','Fish','Rabbit'] %}<a class="tag" href="/shop?pet={{pet}}#catalogue">{{pet}}</a>{% endfor %}
+{% for sort in ['Featured','New arrivals','Bestsellers'] %}<a class="tag" href="/shop?sort={{sort|urlencode}}#catalogue">{{sort}}</a>{% endfor %}</div>
+<form class="card find" id="catalogue" action="/shop#catalogue">
+{% if a.saved %}<input type="hidden" name="saved" value="1">{% endif %}
+<label>Search<input name="q" value="{{ a.q }}" list="suggestions" placeholder="Product or brand"></label>
+<datalist id="suggestions">{% for n in names %}<option value="{{ n.name }}">{% endfor %}</datalist>
+<details {{ 'open' if a.category or a.brand or a.pet or a.sort }}><summary>Filters & sorting</summary><div class="filters">
+{% for key,label in filters.items() %}<label>{{ label }}<select name="{{ key }}"><option value="">All</option>{% for value in options[key] %}<option {{ 'selected' if value==a.get(key) }}>{{ value }}</option>{% endfor %}</select></label>{% endfor %}
+{% for k in ['min','max'] %}<label>{{ k|title }} ₹<input name="{{ k }}" type="number" min="0" value="{{ a.get(k,'') }}"></label>{% endfor %}
+<label>Sort<select name="sort">{% for s in sorts %}<option {{ 'selected' if a.sort==s }}>{{ s }}</option>{% endfor %}</select></label>
+</div></details><button class="btn">Search shop</button><a href="/shop">Clear all</a>
+</form>
+<section class="shelf">{% for p in items[:12] %}
+<article class="card">{% include 'item.html' %}</article>
+{% else %}<p>No matching products. <a href="/shop">Browse all</a></p>{% endfor %}</section>
+{% set query=a.to_dict() %}{% set unused=query.pop('page',None) %}
+{% if page>1 %}<a class="btn alt" href="{{ url_for('shop',page=page-1,**query) }}">Previous</a>{% endif %}
+Page {{ page }}
+{% if items|length>12 %}<a class="btn" href="{{ url_for('shop',page=page+1,**query) }}">Next</a>{% endif %}
 {% endblock %}

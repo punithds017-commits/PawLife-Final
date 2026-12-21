@@ -5,7 +5,8 @@ from test_ai import client, make_img
 from playwright.sync_api import sync_playwright, expect
 
 
-def test_mobile(client):
+def test_mobile(client, monkeypatch):
+    import config
     server = make_server("127.0.0.1", 0, client.application, threaded=True)
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
@@ -24,14 +25,20 @@ def test_mobile(client):
                                                          password="test-only-password"))
             page.goto(base + "/ai/assistant")
             page.select_option("#ai-language", "kn")
+            expect(page.get_by_text("Offline · Limited FAQ")).to_be_visible()
+            # Exercise a key removed after render. No request ever reaches a hosted model.
+            monkeypatch.setattr(config, "GEMINI_API_KEY", "test-render-only")
             page.reload()
+            monkeypatch.setattr(config, "GEMINI_API_KEY", "")
             expect(page.locator("#ai-language")).to_have_value("kn")
             page.fill("#msg", "ನನ್ನ ನಾಯಿ ಊಟ ಮಾಡುತ್ತಿಲ್ಲ.")
             page.click("#send")
             expect(page.get_by_text("Gemini API ಕೀ ಇಲ್ಲ", exact=False).last).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.evaluate(
                 "[...document.querySelectorAll('main *')].filter(e=>e.getBoundingClientRect().right>innerWidth).map(e=>e.tagName+'.'+e.className).slice(0,10)")
+            monkeypatch.setattr(config, "GEMINI_API_KEY", "test-render-only")
             page.goto(base + "/ai/image-screening")
+            monkeypatch.setattr(config, "GEMINI_API_KEY", "")
             expect(page.locator("#ai-language")).to_have_value("kn")
             page.set_input_files("#file", dict(name="screen.png",mimeType="image/png",buffer=make_img("PNG")))
             expect(page.locator("#preview img")).to_be_visible()

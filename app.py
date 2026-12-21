@@ -4,12 +4,14 @@ from flask import Flask, g, render_template, request, redirect, url_for, session
 from werkzeug.security import generate_password_hash, check_password_hash
 
 import secrets
+import click
 import config
+import commerce
 import network as net
 from flask import abort
 
 app = Flask(__name__)
-app.secret_key = config.SECRET_KEY if config.SECRET_KEY not in ("", "change-me-in-production") else secrets.token_hex(32)
+app.config.update(PERMANENT_SESSION_LIFETIME=dt.timedelta(days=30), SESSION_REFRESH_EACH_REQUEST=False, SESSION_COOKIE_HTTPONLY=True)
 app.config.update(SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.getenv("HTTPS_ONLY")=="1",
                   RADIUS_KM=float(os.getenv("HOSPITAL_RADIUS_KM","10")))
 DB = os.path.abspath(os.path.join(app.root_path, os.getenv("PAWLIFE_DB") or "pawlife.db"))
@@ -101,15 +103,32 @@ def init_db():
         pass
     con.executescript(SCHEMA)
     net.migrate(con, app.config["RADIUS_KM"])
-    existing = {row[0] for row in con.execute("SELECT name FROM products").fetchall()}
-    for product in SEED:
-        if product[0] not in existing:
-            con.execute("INSERT INTO products(name,category,price,info,rx,image) VALUES(?,?,?,?,?,?)", product)
+    con.commit()
+    con.execute("CREATE TABLE IF NOT EXISTS app_settings(name TEXT PRIMARY KEY,value TEXT)")
+    con.execute("BEGIN IMMEDIATE")
+    if not con.execute("SELECT 1 FROM app_settings WHERE name='catalogue_v2'").fetchone():
+        existing = {row[0] for row in con.execute("SELECT name FROM products")}
+        for product in SEED:
+            if product[0] not in existing:
+                con.execute("INSERT INTO products(name,category,price,info,rx) VALUES(?,?,?,?,?)", product[:5])
+    con.commit()
+    commerce.migrate(con, auto=True)
+    if config.SECRET_KEY and config.SECRET_KEY!="change-me-in-production":
+        app.secret_key=config.SECRET_KEY
+    else:
+        con.execute("INSERT OR IGNORE INTO app_settings VALUES('session_secret',?)",(secrets.token_hex(32),))
+        app.secret_key=con.execute("SELECT value FROM app_settings WHERE name='session_secret'").fetchone()[0]
+    con.execute("""CREATE TRIGGER IF NOT EXISTS registration_date AFTER INSERT ON users
+                   WHEN NEW.joined IS NULL BEGIN UPDATE users SET joined=CURRENT_TIMESTAMP WHERE id=NEW.id; END""")
     con.commit(); con.close()
 
 @app.after_request
 def private_pages(response):
-    if g.get("user") and response.mimetype == "text/html":
+    response.headers["X-PawLife-UI"]="checkout-v3"
+    response.headers.setdefault("X-Content-Type-Options","nosniff")
+    response.headers.setdefault("Referrer-Policy","same-origin")
+    response.headers.setdefault("X-Frame-Options","SAMEORIGIN")
+    if response.mimetype == "text/html":
         response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -165,7 +184,7 @@ def blood_matches(donor, request_row):
 def home():
     if g.user:
         return redirect(url_for("dashboard"))
-    return redirect(url_for("login"))
+    return redirect(url_for("landing"))
 
 @app.route("/landing")
 def landing():
@@ -192,10 +211,14 @@ def dashboard():
     except Exception:
         pass
     return render_template("dashboard.html", dogs=mydogs, reqs=open_reqs, appts=appts,
+                           recent_orders=db().execute("SELECT * FROM orders WHERE user_id=? ORDER BY id DESC LIMIT 3",(g.uid,)).fetchall(),
+                           order_count=db().execute("SELECT count(*) FROM orders WHERE user_id=?",(g.uid,)).fetchone()[0],
+                           picks=db().execute("SELECT * FROM products WHERE pet IN (SELECT pet_type FROM dogs WHERE user_id=? AND archived=0) AND stock>0 AND rx=0 ORDER BY id DESC LIMIT 3",(g.uid,)).fetchall(),
                            last_screenings=last_screenings, **net.overview())
 
 @app.route("/register", methods=["GET", "POST"])
 def register():
+    if g.user: return redirect("/dashboard")
     if request.method == "POST":
         f = request.form
         try:
@@ -207,6 +230,7 @@ def register():
                  "approved" if role=="owner" else "pending")).lastrowid
             net.profile(uid,role)
             db().commit()
+            if role=="owner": commerce.merge(db(),uid)
             session.clear()
             session["uid"] = uid
             return redirect(url_for("dashboard"))
@@ -222,15 +246,19 @@ def login():
         u = db().execute("SELECT * FROM users WHERE email=?", (request.form["email"].strip().lower(),)).fetchone()
         if u and check_password_hash(u["pw"], request.form["password"]):
             if u["state"]=="suspended": abort(403)
-            cart = session.get("cart", {})
+            if u["role"]=="owner": commerce.merge(db(),u["id"])
             session.clear()
-            session.update(epoch=u["epoch"],cart=cart)
+            session.permanent = "remember" in request.form
+            session.update(epoch=u["epoch"])
             session["uid"] = u["id"]; return redirect(url_for("dashboard"))
         flash("Email or password is wrong.")
     return render_template("auth.html", mode="login")
 
 @app.post("/logout")
 def logout():
+    if g.user:
+        db().execute("UPDATE users SET epoch=epoch+1 WHERE id=?",(g.uid,))
+        db().commit()
     session.clear(); return redirect(url_for("home"))
 
 @app.route("/dogs", methods=["GET", "POST"])
@@ -380,52 +408,33 @@ def consult():
     mydogs = db().execute("SELECT * FROM dogs WHERE archived=0 AND user_id=?", (g.user["id"],)).fetchall()
     return net.center()
 
-@app.route("/shop")
-def shop():
-    cat = request.args.get("cat")
-    q = "SELECT * FROM products" + (" WHERE category=?" if cat else "")
-    items = db().execute(q, (cat,) if cat else ()).fetchall()
-    return render_template("shop.html", items=items, cats=["Dog Food", "Dog Care", "Dog Toys", "Cat Food", "Cat Care", "Cat Toys"], cat=cat)
+@app.route("/forgot", methods=["GET","POST"])
+def forgot():
+    if request.method=="POST":
+        db().execute("""INSERT OR REPLACE INTO reset_requests SELECT id,unixepoch()
+                        FROM users WHERE email=?""",(request.form.get("email","").strip().lower(),))
+        db().commit()
+        flash("If your email is registered, contact your PawLife operator to verify your identity.")
+        return redirect("/login")
+    return render_template("auth.html",mode="forgot")
 
-@app.post("/cart/add/<int:pid>")
-def cart_add(pid):
-    cart = session.get("cart", {}); cart[str(pid)] = cart.get(str(pid), 0) + 1
-    session["cart"] = cart; flash("Added to cart."); return redirect(url_for("shop"))
 
-def cart_rows():
-    rows = []
-    for pid, qty in session.get("cart", {}).items():
-        p = db().execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
-        if p: rows.append((p, qty))
-    return rows
+@app.cli.command("reset-password")
+@click.argument("email")
+@click.password_option()
+def reset_password(email,password):
+    """Operator only. Verify identity independently before resetting."""
+    if len(password)<12:
+        raise click.ClickException("Use at least 12 characters.")
+    if not db().execute("""UPDATE users SET pw=?,epoch=epoch+1 WHERE email=? AND
+        id IN (SELECT uid FROM reset_requests WHERE requested>unixepoch()-1800)""",
+        (generate_password_hash(password),email.lower())).rowcount:
+        raise click.ClickException("No active reset request.")
+    db().execute("DELETE FROM reset_requests WHERE uid=(SELECT id FROM users WHERE email=?)",(email.lower(),))
+    db().commit()
 
-@app.context_processor
-def inject():
-    return {"cart_count": sum(session.get("cart", {}).values())}
 
-@app.route("/cart", methods=["GET", "POST"])
-def cart():
-    rows = cart_rows(); total = sum(p["price"] * q for p, q in rows)
-    needs_rx = any(p["rx"] for p, _ in rows)
-
-    if request.method == "POST":
-        if not g.user: return redirect(url_for("login"))
-        if not rows: abort(400)
-        if needs_rx:
-            flash("Use a medicine request for veterinary authorization."); return redirect(url_for("consult"))
-        address = request.form.get("address", "").strip()
-        city = request.form.get("city", "").strip()
-        payment_method = request.form.get("payment_method", "Cash on Delivery")
-        if payment_method!="Cash on Delivery": abort(400)
-        if not address or not city:
-            flash("Please add your full delivery address and city."); return redirect(url_for("cart"))
-        discount = min(g.user["points"], total // 5) if "use_points" in request.form else 0
-        db().execute("INSERT INTO orders(user_id,total,discount,address,city,payment_method,created) VALUES(?,?,?,?,?,?,?)",
-                     (g.user["id"], total - discount, discount, address, city, payment_method, dt.datetime.now().isoformat(timespec="minutes")))
-        db().execute("UPDATE users SET points=points-? WHERE id=?", (discount, g.user["id"])); db().commit()
-        session["cart"] = {}; flash(f"Order placed for {city}. Payment method: {payment_method}. Delivery address saved.")
-        return redirect(url_for("shop"))
-    return render_template("cart.html", rows=rows, total=total, needs_rx=needs_rx)
+commerce.install(app, db, login_required)
 
 app.config["VALID_BLOOD"] = valid_blood_type
 net.install(app,db)
@@ -433,4 +442,5 @@ init_db()
 from ai_routes import init_ai
 init_ai(app, DB, db)   # AI assistant + image screening (see ai_routes.py)
 if __name__ == "__main__":
+    print(f"Serving PawLife checkout from {app.root_path} | database: {DB}")
     app.run(debug=False)

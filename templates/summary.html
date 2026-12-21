@@ -1,6 +1,6 @@
 <section class="card">
-<h2>Care network</h2>
-<p>{{ links|map(attribute='id')|unique|list|length }} hospitals &middot; {{ counts.medical }} active medical requests ({{ counts.urgent }} emergencies) &middot; {{ counts.jobs }} service requests</p>
+<h2>Care network</h2><div class="metrics">{% for title,n,link in [('Pets', dogs|length,'/dogs'),('Medical',counts.medical,'/care'),('Emergencies',counts.urgent,'/care?category=Emergency'),('Services',counts.jobs,'/care?category=Caring')] %}<a class="card" href="{{ link }}">{{ title }}<strong>{{ n }}</strong></a>{% endfor %}</div>
+<p>{{ links|map(attribute="id")|unique|list|length }} linked hospitals</p>
 <div class="row" style="flex-wrap:wrap">{% for k,l in [('Emergency','Medical emergency'),('Blood','Request blood'),('Medicine','Request medicine'),('General','Book consultation'),('Caring','Find pet services')] %}<a class="btn {{ 'alt' if not loop.first }}" href="/care?category={{ k }}">{{ l }}</a>{% endfor %}<a class="btn alt" href="/dogs">Add pet</a></div>
 <p>Automatic links share basic pet identity. Manage records and phone access under My pets.</p><p><a href="/care">Track all requests and responses</a></p>
 {% for d in dogs %}<p><a href="/pet/{{ d.id }}">{{ d.name }}</a> &middot; {{ 'Vaccination due '+d.due if d.due else '' }}

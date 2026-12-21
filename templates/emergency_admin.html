@@ -1,0 +1,8 @@
+{% macro contact_form(c) %}<form action="/manage/emergency" method="post">{% include 'token.html' %}<input type="hidden" name="contact_id" value="{{c.id if c else ''}}">
+<div class="formgrid" oninput="(this.closest('form').elements.verified.checked=false)"><label>Hospital<select name="hospital" required><option value="">Choose a hospital</option>{% for h in hospitals %}<option value="{{h.id}}" {{'selected' if c and h.id==c.hospital}}>{{h.name}} {{'· emergency off' if not h.emergency}}</option>{% endfor %}</select></label>
+{% for k,l in [('city','City'),('phone','Phone with area code'),('hours','Emergency hours')] %}<label>{{l}}<input name="{{k}}" value="{{c[k] if c else ''}}" {{'required' if k!='hours'}}></label>{% endfor %}</div>
+<label><input type="checkbox" name="verified" {{'checked' if c and c.verified}}> I independently verified this number with the hospital</label>
+<label><input type="checkbox" name="enabled" {{'checked' if c and c.enabled}}> Enable contact</label><button class="btn">Save contact</button></form>{% endmacro %}
+<section class="card" id="emergencyContacts"><h2>Emergency Contacts</h2><p>Only verified, enabled contacts at approved hospitals accepting emergencies appear to owners.</p>
+<details><summary>Add emergency contact</summary>{{contact_form(none)}}</details>
+{% for c in contacts %}<details><summary>{{c.name}} · {{c.city}} · {{c.phone}} · {{'Verified' if c.verified else 'Unverified'}} · {{'Enabled' if c.enabled else 'Disabled'}}</summary>{{contact_form(c)}}</details>{% endfor %}</section>

@@ -61,6 +61,12 @@
     const el = document.createElement('div');
     el.className = 'msg ' + role + (opts.emergency ? ' emergency' : '');
     renderText(el, text);
+    if(role==='assistant'){
+      const copy=document.createElement('button');
+      copy.textContent='Copy';
+      copy.onclick=async()=>{try{await navigator.clipboard.writeText(text);copy.textContent='Copied'}catch{copy.textContent='Select the text to copy'}};
+      el.append(copy);
+    }
     log.appendChild(el);
     log.scrollTop = log.scrollHeight;
     return el;
@@ -146,6 +152,7 @@
 
       // Source badge — shows AI mode (Local AI / Fine-tuned / FAQ / Hosted AI)
       var sourceCfg = {
+        pawlife: { cls: 'source-badge--local', label: 'PawLife records' },
         gemini: { cls: 'source-badge--hosted', label: 'Gemini' },
         'local_llm_finetuned': { cls: 'source-badge--finetuned', label: '✦ Fine-tuned AI' },
         'local_llm':           { cls: 'source-badge--local',     label: '🧠 Local AI' },
@@ -197,10 +204,12 @@
 
   async function clearConversation() {
     if (busy) return;
+    if (conversationId && !confirm("Delete this chat?")) return;
     if (conversationId) {
       const res = await fetch('/api/ai/history/chat-' + conversationId, { method: 'DELETE', headers: { 'X-CSRF-Token': csrf } });
       if (!res.ok && res.status !== 404) { showError('Could not clear the conversation. Try again.'); return; }
     }
+    if(conversationId)document.querySelector('.history a[href$="chat='+conversationId+'"]')?.remove();
     conversationId = null;
     log.textContent = '';
     emergency.hidden = true;

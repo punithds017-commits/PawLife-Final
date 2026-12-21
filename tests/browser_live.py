@@ -31,7 +31,7 @@ def test_live(network):
                 page.goto(base + "/login")
                 page.fill("[name=email]", name + "@x.test")
                 page.fill("[name=password]", PASSWORD)
-                page.click(".auth-form button")
+                page.get_by_role("main").get_by_role("button", name="Log in").click()
                 page.goto(base + "/care")
                 page.wait_for_selector("main[data-live]")
                 return page

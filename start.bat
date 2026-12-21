@@ -1,4 +1,5 @@
 @echo off
+cd /d "%~dp0"
 REM PawLife quick-start for Windows
 REM Requirements: Python 3.9 or newer (https://python.org)
 

@@ -276,7 +276,12 @@ def profile(uid, kind):
 @bp.route("/profile", methods=["GET", "POST"])
 def account():
     u = g.user
+    import json
     if request.method == "POST":
+        if request.form.get("draft") and u["role"]!="admin":
+            fields={k:request.form[k][:1200] for k in ("name","phone","address","area","lat","lon","hours","credentials","radius","description") if k in request.form}
+            sql("INSERT OR REPLACE INTO profile_drafts VALUES(?,?)",g.uid,json.dumps(fields))
+            return save("/profile")
         if field("password"):
             require(
                 check_password_hash(u["pw"], field("current", True)) and len(field("password")) >= 10
@@ -307,8 +312,10 @@ def account():
         ):
             sql("UPDATE users SET state='pending',verified=0 WHERE id=?", g.uid)
         profile(g.uid, role_name)
+        sql("DELETE FROM profile_drafts WHERE uid=?",g.uid)
         return save("/profile")
-    return render_template("profile.html", item=u)
+    draft=one("SELECT fields FROM profile_drafts WHERE uid=?",g.uid)
+    return render_template("profile.html",item={**dict(u),**(json.loads(draft[0]) if draft else {})},draft=draft)
 
 
 @bp.post("/verify/<int:uid>")
@@ -320,7 +327,7 @@ def verify(uid):
     require(u and (u["role"] != "owner" or state in ("approved", "suspended")))
     if state == "approved" and u["role"] != "owner":
         require(u["credentials"] and u["proof"] and u["lat"] is not None and u["phone"])
-    sql("UPDATE users SET state=?,verified=?,epoch=epoch+1 WHERE id=?", state, state == "approved", uid)
+    sql("UPDATE users SET state=?,verified=?,epoch=epoch+? WHERE id=?", state, state == "approved", int(state=="suspended"), uid)
     sync()
     return save()
 
@@ -434,7 +441,7 @@ def image(kind, key):
         require(
             u
             and (
-                key == g.uid
+                (key == g.uid and kind != "proof")
                 or g.user["role"] == "admin"
                 or (
                     kind != "proof"
@@ -1093,7 +1100,18 @@ def center():
     if kind == "admin":
         return render_template(
             "admin.html",
-            users=rows("SELECT * FROM users WHERE role!='admin' ORDER BY state='pending' DESC,id DESC"),
+            users=rows("""SELECT id,name,email,phone,role,joined,state,verified,credentials,description,
+                area,address,radius,hours,photo IS NOT NULL photo,proof IS NOT NULL proof,portfolio IS NOT NULL portfolio
+                FROM users WHERE role!='admin' ORDER BY state='pending' DESC,id DESC"""),
+            stats=one("""SELECT (SELECT count(*) FROM dogs WHERE archived=0) pets,
+                (SELECT count(*) FROM requests WHERE status='open') blood,
+                (SELECT count(*) FROM products WHERE stock<=5) low,
+                (SELECT count(*) FROM users) accounts"""),
+            products=rows("SELECT * FROM products ORDER BY stock,id"),
+            orders=rows("""SELECT o.*,u.name,s.reference,CASE WHEN s.state='pending' AND s.expires<=unixepoch()
+                THEN 'expired' ELSE s.state END sim FROM orders o JOIN users u ON o.user_id=u.id
+                LEFT JOIN simulations s ON s.oid=o.id ORDER BY o.id DESC"""),
+            reviews=rows("SELECT p.name,r.body,r.stars FROM reviews r JOIN products p ON p.id=r.pid"),
         )
     if g.user["state"] != "approved" or (kind != "owner" and not g.user["verified"]):
         return render_template("pending.html")
@@ -1246,3 +1264,101 @@ def screen(response):
     require(sql("UPDATE responses SET verified_by=? WHERE id=? AND verified_by IS NULL", g.uid, response).rowcount, 409)
     log(r["id"], "Veterinary compatibility verification recorded")
     return save("/case/" + str(r["id"]))
+
+@bp.post("/manage/product/<int:pid>")
+def manage_product(pid):
+    role("admin")
+    if pid:
+        require(one("SELECT 1 FROM products WHERE id=?",pid),404)
+    price=number("price")
+    mrp=number("mrp") if field("mrp") else price
+    require(mrp>=price)
+    values=(field("name",True),field("brand",True),field("category",True),field("pet"),
+            field("pack"),field("info"),price,mrp,number("stock",0))
+    if not pid:
+        pid=sql("INSERT INTO products(name) VALUES(?)",values[0]).lastrowid
+    sql("""UPDATE products SET name=?,brand=?,category=?,pet=?,pack=?,info=?,price=?,mrp=?,stock=?
+           WHERE id=?""",*values,pid)
+    photo=upload("product")
+    if photo:
+        import secrets
+        from pathlib import Path
+        from flask import current_app
+        source,licence=field("source",True),field("licence",True)
+        path=f"products/{pid}-{secrets.token_hex(8)}.jpg"
+        target=Path(current_app.static_folder)/path
+        target.parent.mkdir(parents=True,exist_ok=True)
+        target.write_bytes(photo)
+        sql("UPDATE products SET photo_path=?,photo_source=?,licence=? WHERE id=?",path,source,licence,pid)
+    return save("/care#products")
+
+
+@bp.post("/manage/dispatch/<int:oid>")
+def manage_dispatch(oid):
+    role("admin")
+    require(sql("""UPDATE orders SET status=CASE WHEN status='confirmed' THEN 'shipped' ELSE 'delivered' END
+        WHERE id=? AND payment IN ('paid','due') AND status IN ('confirmed','shipped') AND status=?""",
+        oid,field("current",True)).rowcount,409)
+    return save("/care#orders")
+
+def emergency_directory():
+    """Only opted-in approved hospitals and independently verified numbers."""
+    import re
+    result=[]
+    for item in rows("""SELECT u.id,u.name,u.area,u.address,u.lat,u.lon,u.photo IS NOT NULL photo,
+                u.portfolio IS NOT NULL portfolio,e.city,e.hours,e.phone
+                FROM users u LEFT JOIN emergency_contacts e ON e.hospital=u.id AND e.enabled AND e.verified
+                WHERE u.role='hospital' AND u.state='approved' AND u.verified AND u.emergency
+                ORDER BY u.name"""):
+        h=dict(item)
+        if not re.fullmatch(r"\+?[0-9]{7,15}",h["phone"] or ""):
+            h["phone"]=None
+        coords=(g.user["lat"],g.user["lon"],h["lat"],h["lon"])
+        h["km"]=distance(*coords) if None not in coords else None
+        h["destination"]=f"{h['lat']},{h['lon']}" if h["lat"] is not None and h["lon"] is not None else h["name"]+" "+(h["address"] or h["area"] or "")
+        result.append(h)
+    area=(g.user["area"] or "").strip().casefold()
+    result.sort(key=lambda h:(not (area and area==(h["city"] or "").strip().casefold()),
+                              h["km"] if h["km"] is not None else float("inf")))
+    return result
+
+
+@bp.app_context_processor
+def emergency_context():
+    if not g.get("user"):
+        return {}
+    if g.user["role"]=="owner":
+        if not hasattr(g,"directory"):
+            g.directory=emergency_directory()
+        return dict(emergency_directory=g.directory,
+                    hotline=next((h for h in g.directory if h["phone"]),None))
+    if g.user["role"]=="admin" and request.endpoint=="network.center":
+        return dict(contacts=rows("""SELECT e.*,u.name FROM emergency_contacts e JOIN users u
+             ON u.id=e.hospital ORDER BY e.city,u.name"""),
+             hospitals=rows("SELECT id,name,emergency FROM users WHERE role='hospital' AND state='approved' AND verified"))
+    return {}
+
+
+@bp.get("/emergency")
+def emergency_page():
+    role("owner")
+    return render_template("emergency.html")
+
+
+@bp.post("/manage/emergency")
+def manage_emergency():
+    import re
+    role("admin")
+    hospital=number("hospital")
+    require(one("SELECT 1 FROM users WHERE id=? AND role='hospital' AND state='approved' AND verified",hospital))
+    phone=re.sub(r"[ ()-]","",field("phone",True))
+    require(re.fullmatch(r"\+?[0-9]{7,15}",phone))
+    values=(hospital,field("city",True),phone,field("hours"),"verified" in request.form,
+            "enabled" in request.form,g.uid)
+    if field("contact_id"):
+        require(sql("""UPDATE emergency_contacts SET hospital=?,city=?,phone=?,hours=?,verified=?,
+            enabled=?,reviewed_by=?,updated=CURRENT_TIMESTAMP WHERE id=?""",*values,number("contact_id")).rowcount,404)
+    else:
+        sql("""INSERT INTO emergency_contacts(hospital,city,phone,hours,verified,enabled,reviewed_by)
+               VALUES(?,?,?,?,?,?,?)""",*values)
+    return save("/care#emergencyContacts")

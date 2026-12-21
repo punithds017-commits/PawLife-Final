@@ -1,6 +1,32 @@
-{% extends 'base.html' %}{% block body %}<h1>Account review</h1>
-{% for u in users %}<form class="card" action="/verify/{{ u.id }}" method="post">{% include 'token.html' %}
-<h2>{{ u.name }} ({{ "verified" if u.verified else "unverified" }}) &middot; {{ u.role }}</h2><p>{{ u.email }} {{ u.phone or '' }} {{ u.address or '' }} {{ u.credentials or '' }} {{ u.description or '' }}</p>
-{% if u.proof %}<a href="/image/proof/{{ u.id }}">Inspect verification evidence</a>{% endif %}
-<select name="state">{% for s in ['approved','suspended','pending','rejected'] if u.role!='owner' or s in ['approved','suspended'] %}<option {{ 'selected' if s==u.state }}>{{ s }}</option>{% endfor %}</select>
-<button class="btn">Update access</button></form>{% endfor %}{% endblock %}
+{% extends 'base.html' %}{% block body %}
+<section class="banner"><div><span class="eyebrow">PawLife administration</span><h1>Network overview</h1><p>Review accounts, inventory and fulfilment.</p><a href="#accounts" class="btn">Review accounts {{icon('arrow')}}</a></div>{% include 'photos.html' %}</section>
+<div class="metrics">{{stat('Accounts',stats.accounts,'user','#accounts')}}{{stat('Registered pets',stats.pets,'paw','#accounts')}}{{stat('Open blood requests',stats.blood,'blood','#accounts')}}{{stat('Products',products|length,'shop','#products')}}{{stat('Low stock',stats.low,'bell','#products')}}{{stat('Orders',orders|length,'orders','#orders')}}</div>
+<div class="split">{% for field,heading,options in [('role','Account types',['owner','hospital','professional']),('state','Verification queue',['pending','approved','rejected','suspended'])] %}<section class="card"><h2>{{heading}}</h2>
+{% for opt in options %}{% set n=users|selectattr(field,'eq',opt)|list|length %}<div>{{opt|title}} · <b>{{n}}</b></div><progress max="{{users|length or 1}}" value="{{n}}"></progress>{% endfor %}</section>{% endfor %}</div>
+<section class="card manager" id="accounts"><h2>Account review</h2>
+<div class="filters"><input type="search" aria-label="Search accounts" placeholder="Name or email"><select aria-label="Role"><option value="">All roles</option>{% for r in ['owner','hospital','professional'] %}<option>{{r}}</option>{% endfor %}</select>
+<select aria-label="Status"><option value="">All statuses</option>{% for st in ['pending','approved','rejected','suspended'] %}<option>{{st}}</option>{% endfor %}</select></div>
+<div class="tablebox"><table><thead><tr><th>Account</th><th>Role</th><th>Registered</th><th>Status</th><th>Review</th></tr></thead><tbody>
+{% for u in users %}<tr data-role="{{u.role}}" data-state="{{u.state}}"><td>{% if u.photo %}<img src="/image/photo/{{u.id}}" width="38" alt="">{% endif %} {{u.name}}<small>{{u.email}}</small></td><td>{{u.role}}</td><td>{{u.joined or 'Legacy account'}}</td><td><span class="tag">{{u.state}}</span></td><td><button class="btn alt" data-dialog="user{{u.id}}">Details</button>
+<dialog id="user{{u.id}}"><button data-close class="push">Close</button><h2>{{u.name}}</h2>
+<p>{{u.email}} · {{u.phone}}</p><p>{{u.address}} {{u.area}} · {{u.radius or config.RADIUS_KM}} km</p><p>{{u.credentials or ''}} {{u.description or ''}} {{u.hours or ''}}</p>
+{% for k in ['photo','portfolio','proof'] if u[k] %}<p><a href="/image/{{k}}/{{u.id}}" target="_blank" rel="noopener">View {{k}} ↗</a></p>{% endfor %}
+<form method="post" action="/verify/{{u.id}}">{% include 'token.html' %}
+{% for st,l in [('approved','Approve'),('pending','Request more information'),('rejected','Reject'),('suspended','Suspend')] if u.role!='owner' or st in ('approved','suspended') %}
+<button name="state" value="{{st}}" class="btn {{'alt' if not loop.first}}" data-confirm="{{l}} for {{u.name}}?">{{l}}</button>{% endfor %}</form></dialog></td></tr>{% endfor %}
+</tbody></table></div></section>
+{% include 'emergency_admin.html' %}<section class="card manager" id="products"><div class="line"><h2>Products</h2><button class="btn" data-dialog="editProduct" id="createProduct">Add product</button></div>
+<div class="filters"><input type="search" placeholder="Product, brand or category" aria-label="Search products"></div>
+<div class="tablebox"><table><thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Photo</th><th>Edit</th></tr></thead><tbody>
+{% for p in products %}<tr><td>{{p.brand}} {{p.name}}</td><td>{{p.category}}</td><td>₹{{p.price}}</td><td class="{{'danger' if p.stock<=5}}">{{p.stock}}</td><td>{{'Uploaded' if p.photo_path else 'Upload required'}}</td><td><button data-dialog="editProduct" data-item='{{dict(p)|tojson}}'>Edit</button></td></tr>{% endfor %}
+</tbody></table></div>
+<dialog id="editProduct"><button data-close>Close</button><form method="post" enctype="multipart/form-data">{% include 'token.html' %}<div class="formgrid">
+{% for k in ['name','brand','category','pet','pack','info','price','mrp','stock'] %}<label>{{k|title}}<input name="{{k}}" {{'required' if k in ['name','brand','category','price','stock']}} type="{{'number' if k in ['price','stock','mrp'] else 'text'}}"></label>{% endfor %}</div>
+<label>Verified product photo<input name="product" type="file" accept="image/jpeg,image/png,image/webp"></label><label>Source<input name="source"></label><label>Usage permission<input name="licence"></label><button class="btn">Save product</button></form></dialog>
+</section>
+<section class="card manager" id="orders"><h2>Order management</h2><div class="filters"><input type="search" aria-label="Find order" placeholder="Order, name or reference"></div>
+<div class="tablebox"><table><thead><tr><th>Order</th><th>Customer</th><th>Value</th><th>Payment</th><th>Fulfilment</th></tr></thead><tbody>
+{% for o in orders %}<tr><td>#{{o.id}}</td><td>{{o.name}}</td><td>₹{{o.total}}</td><td>{{o.payment_method}}<small>{{'Simulation · '+o.sim+' · '+o.reference if o.reference else o.payment}}</small></td><td>{% if o.reference %}No funds collected{% else %}{{o.status}}{% if o.status in ['confirmed','shipped'] and o.payment in ['due','paid'] %}<form action="/manage/dispatch/{{o.id}}" method="post">{% include 'token.html' %}<input type="hidden" name="current" value="{{o.status}}"><details><summary>Delivery</summary>{{o.address}}, {{o.city}}</details><button class="btn alt" data-confirm="Update fulfilment?">{{'Ship' if o.status=='confirmed' else 'Deliver'}}</button></form>{% endif %}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section>
+<section class="card"><h2>Customer reviews</h2>{% for r in reviews %}<p>{{r.name}} · {{r.stars}}/5 · {{r.body}}</p>{% else %}No reviews submitted.{% endfor %}</section>
+<script src="/static/admin.js" defer></script>{% endblock %}

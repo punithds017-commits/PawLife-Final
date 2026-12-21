@@ -1,133 +1,21 @@
-{% extends "base.html" %}{% block body %}
-<div class="dashboard-header">
-  <div>
-    <span class="eyebrow">Dashboard</span>
-    <h1>Welcome back, {{ g.user['name'] or 'friend' }}.</h1>
-  </div>
-  <div class="points-pill">{{ g.user['points'] }} paw points</div>
-</div>
-
-{% include "summary.html" %}<section class="feature-strip">
-  <div class="feature-box">
-    <span>🐾</span>
-    <div>
-      <h3>My pets</h3>
-      <p>{{ dogs|length }} pet profile{% if dogs|length != 1 %}s{% endif %} saved.</p>
-    </div>
-  </div>
-  <div class="feature-box">
-    <span>💝</span>
-    <div>
-      <h3>Open requests</h3>
-      <p>{{ reqs|length }} active donation request{% if reqs|length != 1 %}s{% endif %}.</p>
-    </div>
-  </div>
-  <div class="feature-box">
-    <span>🩺</span>
-    <div>
-      <h3>Upcoming visits</h3>
-      <p>{{ appts|length }} consult{% if appts|length != 1 %}s{% endif %} on the calendar.</p>
-    </div>
-  </div>
-</section>
-
-<div class="consult-layout">
-  <div class="card consult-form dashboard-card">
-    <h2>Quick actions</h2>
-    <div class="cta-row">
-      <a class="btn" href="{{ url_for('dogs') }}">Add a pet</a>
-      <a class="btn alt" href="{{ url_for('consult') }}">Book a consult</a>
-    </div>
-    <div class="cta-row">
-      <a class="btn" href="{{ url_for('shop') }}">Browse shop</a>
-      <a class="btn alt" href="{{ url_for('blood_requests') }}">View requests</a>
-    </div>
-  </div>
-
-  <div class="consult-visual" style="background-image:url('https://images.unsplash.com/photo-1517849845537-4d257902454a?auto=format&fit=crop&w=1200&q=80');">
-    <div class="visual-overlay">
-      <span class="eyebrow light">Healthy pets</span>
-      <h3>Care that keeps tails wagging.</h3>
-      <p>Stay on top of your pet's health, needs, and support network.</p>
-    </div>
-  </div>
-</div>
-
-<section class="card" style="margin-top:24px;">
-  <h2 style="margin-bottom:14px;">AI tools for your pet</h2>
-  <div class="ai-cta-row">
-    <a class="ai-cta-box" href="{{ url_for('ai.assistant') }}">
-      <span class="ai-cta-icon">💬</span>
-      <strong>Pet-care assistant</strong>
-      <p class="muted">Ask about feeding, symptoms, vaccines, behaviour, and more. English and Kannada with Gemini.</p>
-    </a>
-    <a class="ai-cta-box" href="{{ url_for('ai.image_screening') }}">
-      <span class="ai-cta-icon">📷</span>
-      <strong>Photo health check</strong>
-      <p class="muted">Upload a photo of a skin area, eye, or ear for a cautious visual screening.</p>
-    </a>
-  </div>
-
-  {% if dogs %}
-  <div style="margin-top:16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;">
-    {% for pet in dogs %}
-    {% set sc = last_screenings.get(pet['id']) %}
-    <div class="pet-dash-card">
-      <div class="pet-dash-head">
-        <span class="pet-avatar-sm">{{ '🐶' if pet['pet_type']|lower == 'dog' else '🐱' if pet['pet_type']|lower == 'cat' else '🐾' }}</span>
-        <div>
-          <strong>{{ pet['name'] }}</strong>
-          <span class="pet-badge" style="font-size:11px;">{{ pet['pet_type'] }}</span>
-        </div>
-      </div>
-      {% if sc %}
-      <div class="pet-last-screening">
-        <span class="dash-sc-label">Last check:</span>
-        <span class="dash-sc-status dash-sc-{{ sc.status }}">{{ sc.status.replace('_',' ')|title }}</span>
-        {% if sc.predicted_category %}
-        <span class="dash-sc-cond">{{ sc.predicted_category.replace('_',' ') }}</span>
-        {% endif %}
-        <span class="dash-sc-date muted">{{ sc.created_at[:10] if sc.created_at else '' }}</span>
-      </div>
-      {% else %}
-      <p class="muted" style="font-size:12px;margin:4px 0 8px;">No photo check yet.</p>
-      {% endif %}
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <a class="btn" href="{{ url_for('ai.assistant') }}?pet={{ pet['id'] }}" style="padding:5px 12px;font-size:13px;min-height:34px;margin-top:0;">💬 Ask AI</a>
-        <a class="btn alt" href="{{ url_for('ai.image_screening') }}?pet={{ pet['id'] }}" style="padding:5px 12px;font-size:13px;min-height:34px;margin-top:0;">📷 Check photo</a>
-      </div>
-    </div>
-    {% endfor %}
-  </div>
-  {% endif %}
-</section>
-
-<div class="feature-strip" style="margin-top:24px;">
-  <div class="card">
-    <h3>Recent appointments</h3>
-    {% for appt in appts %}
-      <div class="appointment-card card" style="margin-bottom:10px;">
-        <div class="appointment-meta"><strong>{{ appt['dog'] }}</strong><span class="tag green">Booked</span></div>
-        <p>{{ appt['vet'] }}</p>
-        <p class="muted">{{ appt['day'] }} · {{ appt['slot'] }}</p>
-      </div>
-    {% else %}
-      <p class="muted">No appointments booked yet. <a href="{{ url_for('consult') }}">Book one</a>.</p>
-    {% endfor %}
-    {% if appts %}<a class="link-btn" href="{{ url_for('consult') }}">View all</a>{% endif %}
-  </div>
-
-  <div class="card">
-    <h3>Open blood donation requests</h3>
-    {% for r in reqs %}
-      <div class="request-card card" style="margin-bottom:10px;">
-        <div class="appointment-meta"><strong>{{ r['pet_type'] or 'Dog' }} · {{ r['blood'] }}</strong><span class="tag {{ 'red' if r['urgency']=='Urgent' else 'orange' }}">{{ r['urgency'] }}</span></div>
-        <p class="muted">{{ r['city'] }} · {{ r['clinic'] }}</p>
-      </div>
-    {% else %}
-      <p class="muted">No open requests right now.</p>
-    {% endfor %}
-    <a class="link-btn" href="{{ url_for('blood_requests') }}">See all requests</a>
-  </div>
-</div>
-{% endblock %}
+{% extends 'base.html' %}{% block body %}
+<section class="banner"><div><span class="eyebrow">Your care dashboard</span><h1>Welcome back, {{g.user.name}}!</h1><p>{{'Check your pets’ upcoming visits and vaccination dates.' if dogs else 'Add your first pet to start a health record and find care.'}}</p><div class="row"><a class="btn" href="/dogs#newpet">{{icon('plus')}} Add pet</a><a href="/care?category=General" class="btn alt">{{icon('calendar')}} Book a visit</a><button type="button" class="sos" data-dialog="urgent">{{icon('phone',17)}} Emergency Help</button></div></div>{% include 'photos.html' %}</section>
+{% set reminders=dogs|selectattr('due')|list %}
+<div class="metrics">{{stat('My pets',dogs|length,'paw','/dogs')}}{{stat('Upcoming visits',appts|length,'calendar','#visits')}}{{stat('Vaccinations',reminders|length,'care','#vaccines')}}{{stat('Blood requests',reqs|length,'blood','/requests')}}{{stat('Orders',order_count,'orders','/orders')}}{{stat('Unread',g.unread,'bell','#alerts')}}</div>
+<div class="line"><h2>Quick actions</h2><span class="tag pts">{{g.user.points}} paw points</span></div>
+<div class="quick">{% for k,l,url in [('paw','Add pet','/dogs#newpet'),('calendar','Consult a vet','/care?category=General'),('blood','Request blood','/care?category=Blood'),('care','Request medicine','/care?category=Medicine'),('heart','Pet services','/care?category=Caring'),('care','Emergency','/care?category=Emergency'),('shop','Shop essentials','/shop'),('ai','Ask PawLife AI','/ai/assistant')] %}<a class="card" href="{{url}}"><i class="tile {{k}}">{{icon(k)}}</i>{{l}}</a>{% endfor %}</div>
+<div class="columns"><div>
+<section class="card"><div class="line"><h2>My pets</h2><a href="/dogs">Manage →</a></div>
+{% for d in dogs %}<div class="line">{% if d.photo %}<img src="/image/pet/{{d.id}}" width="68" alt="{{d.name}}">{% else %}<i class="tile">{{icon('paw')}}</i>{% endif %}<div><h3>{{d.name}}</h3>{{d.pet_type}} · {{d.breed}} · {{d.age}} yr · {{d.gender or 'Gender unlisted'}}<small>{{d.weight}} kg · {{'Vaccinated' if d.vaccinated else 'Check vaccine status'}}</small></div>
+<a href="/pet/{{d.id}}">ID & records</a><a href="/dogs/{{d.id}}/edit">Edit</a></div>
+{% if last_screenings.get(d.id) %}<small>Last screening · {{last_screenings[d.id].status}}</small>{% endif %}
+<div class="row"><a href="/ai/assistant?pet={{d.id}}">Ask AI</a><a href="/ai/image-screening?pet={{d.id}}">Check photo</a></div>
+{% else %}<p>No pet profiles yet.</p><a href="/dogs">Create a profile →</a>{% endfor %}</section>
+<section class="card" id="visits"><h2>Upcoming visits</h2>{% for a in appts %}<div class="line"><b>{{a.dog}}</b>{{a.vet}} · {{a.day}} {{a.slot}}</div>{% else %}<p>No appointments booked.</p>{% endfor %}<a href="/care">View care requests →</a></section>
+<section class="card"><h2>Nearby veterinary care</h2>{% for h in links %}<div class="line">{{h.pet}} · {{h.name}} · {{h.km|round(1)}} km {{h.phone}}</div>{% else %}<p>No linked hospitals. Check your saved location.</p>{% endfor %}{{counts.medical}} active medical requests · {{counts.jobs}} service requests</section>
+<section class="card"><h2>Open blood requests</h2>{% for r in reqs %}<div class="line">{{r.pet_type}} · {{r.blood}} · {{r.city}} · {{r.clinic}}<span class="tag {{'red' if r.urgency=='Urgent'}}">{{r.urgency}}</span></div>{% else %}No active requests.{% endfor %}</section></div>
+<div><section class="card" id="vaccines"><h2>Vaccination schedule</h2>{% for d in reminders|sort(attribute='due') %}<div class="line"><a href="/pet/{{d.id}}">{{d.name}}</a>{{d.due}}</div>{% else %}<p>No vaccination dates saved.</p>{% endfor %}</section>
+<section class="card">{% include 'alerts.html' %}{% if not alerts %}<h2>Recent activity</h2>You're up to date.{% endif %}</section>
+<section class="card"><h2>AI tools for your pet</h2><div class="row"><a href="/ai/assistant">PawLife AI</a><a href="/ai/image-screening">Image screening</a></div></section>
+<section class="card"><h2>Recent orders</h2>{% for o in recent_orders %}<a class="line" href="/orders/{{o.id}}">#{{o.id}} · {{o.status}} · ₹{{o.total}}</a>{% else %}No orders yet.{% endfor %}</section>
+{% if picks %}<section class="card"><h2>For your pets</h2>{% for p in picks %}<a class="line" href="/product/{{p.id}}">{{p.name}} · ₹{{p.price}}</a>{% endfor %}</section>{% endif %}</div></div>{% endblock %}

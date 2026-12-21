@@ -1,0 +1,9 @@
+{% if p.photo_path and p.licence and p.photo_source %}<img loading="lazy" src="{{ url_for('static',filename=p.photo_path) }}" alt="{{ p.brand }} {{ p.name }} {{ p.pack }}" onerror="this.hidden=true">{% endif %}
+<small>{{ p.brand }} · {{ p.category }}</small>
+<h3><a href="/product/{{ p.id }}">{{ p.name }}</a></h3>
+<span>{{ p.pack or '' }} · {{ p.stock }} in stock {% if p.rating %}· ★ {{ p.rating }}{% endif %}</span>
+<strong>₹{{ p.price }} {% if p.mrp %}<del class="muted">₹{{ p.mrp }}</del> {% if p.mrp>p.price %}<span class="tag">{{((p.mrp-p.price)*100/p.mrp)|round|int}}% off</span>{% endif %}{% endif %}</strong>
+<form method="post" action="/cart/add/{{ p.id }}">{% include 'token.html' %}
+<button class="btn" {{ 'disabled' if not p.stock }}>Add to cart</button>
+<button class="btn alt" name="action" value="save">{{icon('heart',16)}} {{ 'Remove' if p.saved else 'Save' }}</button></form>
+{% if request.endpoint=='shop' %}<button data-dialog="quick{{p.id}}">Quick view</button><dialog id="quick{{p.id}}"><button data-close>Close</button><h2>{{p.brand}} {{p.name}}</h2><p>{{p.info}}</p><a href="/product/{{p.id}}">See full details · ₹{{p.price}}</a></dialog>{% endif %}

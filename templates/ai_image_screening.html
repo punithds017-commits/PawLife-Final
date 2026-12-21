@@ -12,14 +12,14 @@
     {% elif model_ready and not model_is_demo %}
       <span class="offline-badge">✅ Trained model active</span>
     {% elif model_ready and model_is_demo %}
-      <span class="offline-badge demo-badge">⚠ Original demo model</span>
+      <span class="offline-badge test-badge">⚠ Untrained screening model</span>
     {% endif %}
   </section>
 
   {% include "_ai_language.html" %}
   {% if not gemini_ready and model_is_demo %}
   <div class="notice warning-banner" role="alert">
-    <strong>Original demo model — results are not meaningful.</strong>
+    <strong>Untrained screening model — results are not meaningful.</strong>
     The current model uses random weights and cannot assess your pet's photo.
     All predictions shown are placeholder values only.
     To enable real screening, follow <code>training/README.md</code> and run

@@ -37,6 +37,9 @@ if (live) {
   let timer, busy = false;
   async function refresh() {
     if (busy) return;
+    if (document.hidden || live.querySelector('.manager:focus-within') || live.querySelector('.manager input[type=search]')?.value) {
+      timer=setTimeout(refresh,5000);return;
+    }
     clearTimeout(timer);
     busy = true;
     const controller = new AbortController();
@@ -71,6 +74,7 @@ if (live) {
         if (match) match.open = true;
       }
       live.replaceChildren(...fresh.childNodes);
+      window.initializeTables?.();
       if (live.contains(focus)) focus.focus({preventScroll:true});
       const points = doc.querySelector('.pts');
       if (points) document.querySelector('.pts').textContent = points.textContent;
