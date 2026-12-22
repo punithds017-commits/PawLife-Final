@@ -24,6 +24,7 @@ def test_mobile(client):
                                                          password="test-only-password"))
             page.goto(base + "/ai/assistant")
             page.select_option("#ai-language", "kn")
+            expect(page.get_by_text("Gemini unavailable")).to_be_visible()
             page.reload()
             expect(page.locator("#ai-language")).to_have_value("kn")
             page.fill("#msg", "ನನ್ನ ನಾಯಿ ಊಟ ಮಾಡುತ್ತಿಲ್ಲ.")

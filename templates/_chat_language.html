@@ -1,0 +1,13 @@
+<div class="card ai-options">
+  <label>Response language · ಉತ್ತರದ ಭಾಷೆ
+    <select id="ai-language">
+      <option value="auto">Auto Detect</option>
+      <option value="en">English</option>
+      <option value="kn">ಕನ್ನಡ (Kannada)</option>
+      <option value="hi">Hindi</option>
+    </select>
+  </label>
+  {% if not gemini_ready %}<small>Set GEMINI_API_KEY on the server and restart PawLife to enable chat.</small>
+  {% else %}<small>Google receives your question, recent messages and selected pet details. Avoid sensitive information.</small>{% endif %}
+</div>
+<script src="/static/js/ai-language.js" defer></script>

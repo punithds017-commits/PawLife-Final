@@ -13,47 +13,67 @@
   let conversationId = chat.dataset.conversationId ? parseInt(chat.dataset.conversationId, 10) : null;
   let busy = false;
 
-  // Pre-select pet from ?pet= query param (set by dashboard "Ask AI" links).
-  (function () {
-    var petId = chat.dataset.pet;
-    if (petId) {
-      var sel = document.getElementById('pet');
-      if (sel) { sel.value = petId; triggerPetChips(sel); }
-    }
-  })();
-
   // Model output is untrusted: build DOM with textContent only, never innerHTML.
+  function renderInline(row, body) {
+    for (const part of body.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g)) {
+      const marker = part.startsWith('**') ? '**' : part[0];
+      const tag = { '**': 'strong', '*': 'em', '`': 'code' }[marker];
+      if (tag && part.endsWith(marker) && part.length > marker.length * 2) {
+        const node = document.createElement(tag);
+        node.textContent = part.slice(marker.length, -marker.length);
+        row.append(node);
+      } else row.append(part);
+    }
+  }
+
   function renderText(el, text) {
-    text.split(/\n{2,}/).forEach(function (block) {
-      const lines = block.split('\n').filter(Boolean);
-      if (!lines.length) return;
-      if (lines.every(function (l) { return /^\s*[-*•]\s+/.test(l); })) {
-        const ul = document.createElement('ul');
-        lines.forEach(function (l) {
-          const li = document.createElement('li');
-          li.textContent = l.replace(/^\s*[-*•]\s+/, '');
-          ul.appendChild(li);
-        });
-        el.appendChild(ul);
-      } else {
-        const p = document.createElement('p');
-        lines.forEach(function (l, i) {
-          if (i) p.appendChild(document.createElement('br'));
-          // Bold text wrapped in ** **
-          const parts = l.split(/\*\*([^*]+)\*\*/g);
-          parts.forEach(function(part, idx) {
-            if (idx % 2 === 1) {
-              const b = document.createElement('strong');
-              b.textContent = part;
-              p.appendChild(b);
-            } else {
-              p.appendChild(document.createTextNode(part));
-            }
-          });
-        });
-        el.appendChild(p);
+    let list, table;
+    for (const line of text.split(/\r?\n/)) {
+      if (/^\s*\|.*\|\s*$/.test(line)) {
+        list = null;
+        const cells = line.trim().slice(1, -1).split('|').map(cell => cell.trim());
+        if (cells.every(cell => /^:?-{2,}:?$/.test(cell))) continue;
+        if (!table) {
+          const wrapper = document.createElement('div');
+          wrapper.style.overflowX = 'auto';
+          table = document.createElement('table');
+          wrapper.append(table);
+          el.append(wrapper);
+        }
+        const tag = table.rows.length ? 'td' : 'th';
+        const tr = table.insertRow();
+        for (const cell of cells) {
+          const node = document.createElement(tag);
+          renderInline(node, cell);
+          tr.append(node);
+        }
+        continue;
       }
-    });
+      table = null;
+      const item = line.match(/^\s*([-*•]|\d+[.)])\s+(.*)/);
+      const heading = line.match(/^(#{1,6})\s+(.*)/);
+      let row;
+      if (item) {
+        const tag = /^\d/.test(item[1]) ? 'ol' : 'ul';
+        if (list?.localName !== tag) {
+          list = document.createElement(tag);
+          el.append(list);
+        }
+        row = document.createElement('li');
+        list.append(row);
+      } else {
+        list = null;
+        if (!line.trim()) continue;
+        if (/^(?:-{3,}|\*{3,})$/.test(line.trim())) {
+          el.append(document.createElement('hr'));
+          continue;
+        }
+        row = document.createElement(heading ? 'h' + Math.min(6, heading[1].length + 2) : 'p');
+        el.append(row);
+      }
+      const body = (item || heading)?.[2] ?? line;
+      renderInline(row, body);
+    }
   }
 
   function addMessage(role, text, opts) {
@@ -61,6 +81,12 @@
     const el = document.createElement('div');
     el.className = 'msg ' + role + (opts.emergency ? ' emergency' : '');
     renderText(el, text);
+    if (role === 'assistant') {
+      const copy=document.createElement('button');
+      copy.textContent='Copy';
+      copy.onclick=async()=>{try{await navigator.clipboard.writeText(text);copy.textContent='Copied'}catch{copy.textContent='Select the text to copy'}};
+      el.append(copy);
+    }
     log.appendChild(el);
     log.scrollTop = log.scrollHeight;
     return el;
@@ -73,8 +99,8 @@
     renderText(el, text);
     if (retryText) {
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'retry'; b.textContent = 'Try again';
-      b.addEventListener('click', function () { el.remove(); send(retryText, true); });
+      b.type = 'button'; b.className = 'retry'; b.textContent = 'Retry';
+      b.addEventListener('click', function () { if (!busy) { el.remove(); send(retryText, true); } });
       el.appendChild(b);
     }
     log.appendChild(el);
@@ -139,18 +165,28 @@
       const data = await res.json().catch(function () { return {}; });
       typing.remove();
       if (!res.ok) { showError(data.error || aiLanguage.server, res.status >= 500 || res.status === 429 ? text : null); return; }
+      if (!data.reply) { showError(aiLanguage.server, text); return; }
+      if (!conversationId) {
+        const sidebar = document.querySelector('.history');
+        if (sidebar) {
+          const link = document.createElement('a');
+          link.className = 'line';
+          link.href = '/ai/assistant?chat=' + data.conversation_id;
+          link.textContent = text.slice(0, 52);
+          sidebar.querySelector('p')?.remove();
+          sidebar.querySelector('h3')?.after(link);
+        }
+      }
       conversationId = data.conversation_id;
+      history.replaceState(null, '', '?chat=' + conversationId);
       const isEmergency = data.urgency === 'emergency';
       emergency.hidden = !isEmergency;
       const el = addMessage('assistant', data.reply, { emergency: isEmergency });
 
-      // Source badge — shows AI mode (Local AI / Fine-tuned / FAQ / Hosted AI)
+      // Only label responses with the source reported by the server.
       var sourceCfg = {
+        pawlife: { cls: 'source-badge--local', label: 'PawLife records' },
         gemini: { cls: 'source-badge--hosted', label: 'Gemini' },
-        'local_llm_finetuned': { cls: 'source-badge--finetuned', label: '✦ Fine-tuned AI' },
-        'local_llm':           { cls: 'source-badge--local',     label: '🧠 Local AI' },
-        'model':               { cls: 'source-badge--hosted',    label: '☁ Hosted AI' },
-        'faq':                 { cls: 'source-badge--faq',       label: '📖 FAQ' },
       };
       var sc = sourceCfg[data.source];
       if (sc) {
@@ -159,14 +195,6 @@
         srcBadge.textContent = sc.label;
         el.insertBefore(srcBadge, el.firstChild);
       }
-      // Topic badge (KB matched topic)
-      if (data.topic && data.source === 'faq') {
-        const topicBadge = document.createElement('span');
-        topicBadge.className = 'topic-badge';
-        topicBadge.textContent = data.topic;
-        el.insertBefore(topicBadge, el.firstChild);
-      }
-
       // Urgency badge
       var uc = URGENCY_CONFIG[data.urgency] || URGENCY_CONFIG.routine;
       if (uc.text) {
@@ -197,11 +225,14 @@
 
   async function clearConversation() {
     if (busy) return;
+    if (conversationId && !confirm("Delete this chat?")) return;
     if (conversationId) {
       const res = await fetch('/api/ai/history/chat-' + conversationId, { method: 'DELETE', headers: { 'X-CSRF-Token': csrf } });
       if (!res.ok && res.status !== 404) { showError('Could not clear the conversation. Try again.'); return; }
     }
+    if(conversationId)document.querySelector('.history a[href$="chat='+conversationId+'"]')?.remove();
     conversationId = null;
+    history.replaceState(null, '', '?chat=new');
     log.textContent = '';
     emergency.hidden = true;
     if (followUpRow) followUpRow.hidden = true;
@@ -315,6 +346,15 @@
     triggerPetChips(this);
   });
 
+  // Pre-select pet from ?pet= query param (set by dashboard "Ask AI" links).
+  (function () {
+    var petId = chat.dataset.pet;
+    if (petId) {
+      var sel = document.getElementById('pet');
+      if (sel) { sel.value = petId; triggerPetChips(sel); }
+    }
+  })();
+
   let initial = [];
   try { initial = JSON.parse(document.getElementById('initial-messages').textContent) || []; } catch (e) {}
   if (initial.length) {
@@ -386,7 +426,7 @@
     };
 
     micBtn.addEventListener('click', function () {
-      recog.lang = aiLanguage.value === 'kn' ? 'kn-IN' : 'en-US';
+      recog.lang = aiLanguage.value === 'kn' ? 'kn-IN' : aiLanguage.value === 'hi' ? 'hi-IN' : 'en-US';
       if (listening) { recog.abort(); } else { input.value = ''; recog.start(); }
     });
   })();

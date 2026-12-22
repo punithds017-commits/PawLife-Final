@@ -1,18 +1,9 @@
 Flask>=3.0
-google-genai>=1.60,<3
+google-genai>=2.34,<3
+httpx>=0.28,<1
 python-dotenv>=1.0
 requests>=2.31
 Pillow>=10.0
 pytest>=8.0
 onnxruntime>=1.17  # in-process CPU inference for image screening (no GPU or separate service needed)
 onnx>=1.14         # needed only for the smoke-test model builder; safe to remove in production after models/ is committed
-
-# ---- Local LLM (optional — install ONCE via training/setup_llm.bat) --------
-# These are NOT required for the app to run; it falls back to FAQ mode without them.
-# Install manually: pip install torch --index-url https://download.pytorch.org/whl/cpu
-#                   pip install transformers>=4.40 sentencepiece accelerate
-# torch is listed here without the custom index-url so normal `pip install -r requirements.txt`
-# does NOT auto-install the 2 GB CUDA version. The setup script uses the correct CPU URL.
-# transformers>=4.40
-# sentencepiece>=0.1.99
-# accelerate>=0.26

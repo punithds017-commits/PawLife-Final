@@ -121,80 +121,20 @@ def test_detect_species():
 
 
 # ==========================================================================
-# Offline chat service
+# Gemini chat service
 # ==========================================================================
 def test_chat_input_validation():
     with pytest.raises(chat_service.ChatInputError): chat_service.clean_message("   ")
     with pytest.raises(chat_service.ChatInputError): chat_service.clean_message("x" * 5000)
     with pytest.raises(chat_service.ChatInputError): chat_service.clean_message(None)
 
-def test_chat_greet_intent():
-    r = chat_service.answer("hello")
-    assert r["source"] == "intent" and r["urgency"] == "routine"
-    assert "pet" in r["reply"].lower() or "paw" in r["reply"].lower()
-
-def test_chat_thanks_intent():
-    r = chat_service.answer("thanks!")
-    assert r["source"] == "intent"
-
-def test_chat_help_intent():
-    r = chat_service.answer("what can you do")
-    assert r["source"] == "intent" and "feeding" in r["reply"].lower()
-
-def test_chat_nav_consult():
-    r = chat_service.answer("how do I book an appointment")
-    assert r["source"] == "intent" and "consult" in r["reply"].lower()
-
-def test_chat_nav_paw_points():
-    r = chat_service.answer("how do paw points work")
-    # Either intent or faq hit is acceptable
-    assert "points" in r["reply"].lower() or "shop" in r["reply"].lower()
-
-def test_chat_faq_hit_no_llm():
-    r = chat_service.answer("my dog has not eaten today")
-    assert r["source"] == "faq" and "24 hours" in r["reply"]
-
-def test_chat_faq_hit_with_pet_personalised():
-    pet = {"name": "Max", "pet_type": "Dog", "id": 1}
-    r = chat_service.answer("my dog has not eaten", pet=pet)
-    assert "Max" in r["reply"]
-
-def test_chat_triage_urgent_flag():
-    r = chat_service.answer("my cat has been vomiting for 3 days")
-    assert r["urgency"] == "soon"
-
-def test_chat_no_match_returns_no_answer():
-    r = chat_service.answer("tell me a joke about robots")
-    assert r["source"] == "no_match"
-    assert "vet" in r["reply"].lower()
-
-def test_chat_emergency_skips_offline_engine():
-    r = chat_service.answer("my dog is having a seizure")
-    assert r["urgency"] == "emergency" and r["source"] == "safety_rule"
-
-def test_chat_medication_blocked():
-    r = chat_service.answer("how much paracetamol for my dog")
-    assert r["source"] == "safety_rule"
-
-def test_chat_emergency_skips_model(monkeypatch):
-    monkeypatch.setattr(config, "LLM_API_KEY", "k"); monkeypatch.setattr(config, "LLM_MODEL", "m")
-    monkeypatch.setattr(chat_service, "_call_llm", lambda *a: pytest.fail("model must not be called"))
-    r = chat_service.answer("my dog is having a seizure")
-    assert r["urgency"] == "emergency"
-
-def test_chat_provider_failure_falls_back(monkeypatch):
-    import requests
-    monkeypatch.setattr(config, "LLM_API_KEY", "k"); monkeypatch.setattr(config, "LLM_MODEL", "m")
-    def boom(*a): raise requests.Timeout()
-    monkeypatch.setattr(chat_service, "_call_llm", boom)
-    r = chat_service.answer("my dog has not eaten today")
-    # falls back to offline -> faq hit
-    assert r["reply"]  # something is returned
-
-def test_chat_unsafe_model_output_replaced(monkeypatch):
-    monkeypatch.setattr(config, "LLM_API_KEY", "k"); monkeypatch.setattr(config, "LLM_MODEL", "m")
-    monkeypatch.setattr(chat_service, "_call_llm", lambda *a: "Give 5 mg/kg of it")
-    assert chat_service.answer("tell me about grooming")["source"] == "output_filter"
+@pytest.mark.parametrize("message", ["Which are the types in cat blood?", "Which are the types in dog blood?",
+                                     "hello", "my pet needs vaccines", "how do I book an appointment"])
+def test_chat_missing_key_never_falls_back(monkeypatch, message):
+    from services import gemini
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "")
+    with pytest.raises(gemini.Failure, match="missing"):
+        chat_service.answer(message)
 
 
 # ==========================================================================
@@ -315,15 +255,23 @@ def test_csrf_required(client):
     login(client, "a@x.com")
     assert client.post("/api/ai/chat", json={"message": "hi"}).status_code == 403
 
-def test_chat_flow_ownership_and_history(client):
+def test_chat_flow_ownership_and_history(client, monkeypatch):
+    calls = []
+
+    def capture(message, history, pet, lang):
+        calls.append((message, history))
+        return "test transport"
+
+    monkeypatch.setattr(chat_service, "_generate", capture)
     tok = login(client, "a@x.com"); h = {"X-CSRF-Token": tok}
     r = client.post("/api/ai/chat", json={"message": "My dog has not eaten today"}, headers=h).get_json()
-    cid = r["conversation_id"]; assert "24 hours" in r["reply"]
+    cid = r["conversation_id"]; assert r["source"] == "gemini"
     assert client.post("/api/ai/chat", json={"message": ""}, headers=h).status_code == 400
     assert client.post("/api/ai/chat", json={"message": "hi", "pet_id": 999}, headers=h).status_code == 404
     assert client.post("/api/ai/chat", json={"message": "hi", "conversation_id": 999}, headers=h).status_code == 404
     em = client.post("/api/ai/chat", json={"message": "he is having a seizure", "conversation_id": cid}, headers=h).get_json()
     assert em["urgency"] == "emergency"
+    assert calls[-1][1][-1] == {"role": "assistant", "content": r["reply"]}
     # second user cannot touch the first user's conversation
     other = client.application.test_client(); t2 = login(other, "b@x.com")
     assert other.post("/api/ai/chat", json={"message": "hi", "conversation_id": cid}, headers={"X-CSRF-Token": t2}).status_code == 404
@@ -331,7 +279,12 @@ def test_chat_flow_ownership_and_history(client):
     assert other.get("/api/ai/history", headers={"X-CSRF-Token": t2}).get_json()["conversations"] == []
     assert client.delete(f"/api/ai/history/chat-{cid}", headers=h).status_code == 200
 
-def test_cannot_use_other_users_pet(client):
+def test_cannot_use_other_users_pet(client, monkeypatch):
+    def check_pet(message, history, pet, lang):
+        assert pet["name"] == "Rex"
+        return "test transport"
+
+    monkeypatch.setattr(chat_service, "_generate", check_pet)
     t1 = login(client, "a@x.com"); add_pet(client)
     other = client.application.test_client(); t2 = login(other, "b@x.com")
     assert other.post("/api/ai/chat", json={"message": "hi", "pet_id": 1}, headers={"X-CSRF-Token": t2}).status_code == 404
@@ -341,7 +294,7 @@ def test_chat_rate_limit(client, monkeypatch):
     monkeypatch.setattr(config, "CHAT_RATE_PER_MIN", 2)
     tok = login(client, "a@x.com"); h = {"X-CSRF-Token": tok}
     codes = [client.post("/api/ai/chat", json={"message": "grooming"}, headers=h).status_code for _ in range(3)]
-    assert codes == [200, 200, 429]
+    assert codes == [503, 503, 429]
 
 def post_image(c, tok, data, species="dog", **extra):
     form = {"species": species, "image": (io.BytesIO(data), "evil../name.php.jpg"), **extra}
@@ -398,8 +351,7 @@ def test_dashboard_has_ai_section(client):
     assert "ai.assistant" in html or "/ai/assistant" in html
     assert "ai.image_screening" in html or "/ai/image-screening" in html
 
-def test_assistant_page_shows_offline_badge(client):
+def test_assistant_page_shows_missing_configuration(client):
     login(client, "a@x.com")
     html = client.get("/ai/assistant").get_data(as_text=True)
-    # LLM not configured -> offline badge
-    assert "Offline" in html
+    assert "GEMINI_API_KEY" in html and "legacy-ai" not in html

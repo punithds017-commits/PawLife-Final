@@ -141,12 +141,8 @@ def init_ai(app, db_path, get_db):
                 "SELECT role, content FROM ai_messages WHERE conversation_id=? ORDER BY id", (conv["id"],))]
         # ?prefill= comes from "Ask AI about this result" on the image screening page
         prefill = request.args.get("prefill", "")[:500]
-        from ai.knowledge import ITEMS as _KB_ITEMS
         return render_template("ai_assistant.html", pets=my_pets(), conversation_id=conv["id"] if conv else None,
-                               messages=msgs, max_chars=config.CHAT_MAX_CHARS,
-                               llm_ready=chat_service.llm_configured(),
-                               local_llm_ready=chat_service.local_llm_available(),
-                               prefill=prefill, kb_size=len(_KB_ITEMS))
+                               messages=msgs, max_chars=config.CHAT_MAX_CHARS, prefill=prefill)
 
     @bp.get("/ai/image-screening")
     @page
@@ -189,15 +185,17 @@ def init_ai(app, db_path, get_db):
         history = [dict(r) for r in db.execute(
             "SELECT role, content FROM ai_messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?",
             (conv_id, config.CHAT_HISTORY_TURNS))][::-1]
-        if config.GEMINI_API_KEY or "language" in data:
-            lang = data.get("language", "auto")
-            if lang not in ("auto", "kn", "en"):
-                return _err("Invalid language", 400)
-            reply = gemini.generate(message, lang, history, species=pet["pet_type"].lower() if pet else "")
-            result = dict(reply=reply, source="gemini", disclaimer="",
-                          urgency="emergency" if safety.is_emergency(message) else "routine")
-        else:
-            result = chat_service.answer(message, history, pet)
+        lang = data.get("language", "auto")
+        if lang not in ("auto", "kn", "en", "hi"):
+            return _err("Invalid language", 400)
+        try:
+            result = chat_service.answer(message, history, pet, lang)
+        except gemini.Failure as exc:
+            if exc.code == "timeout":
+                return _err("Gemini timed out. Please try again.", exc.status)
+            if exc.code == "empty":
+                return _err("Gemini returned no text. Please retry or rephrase.", exc.status)
+            raise
         if not conv_id:
             conv_id = db.execute("INSERT INTO ai_conversations(user_id,created_at,updated_at) VALUES(?,?,?)",
                                  (uid, _now(), _now())).lastrowid
