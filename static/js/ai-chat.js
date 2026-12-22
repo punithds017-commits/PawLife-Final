@@ -92,15 +92,15 @@
     return el;
   }
 
-  function showError(text, retryText) {
+  function showError(text, retry) {
     const el = document.createElement('div');
     el.className = 'msg error';
     el.setAttribute('role', 'alert');
     renderText(el, text);
-    if (retryText) {
+    if (retry) {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'retry'; b.textContent = 'Retry';
-      b.addEventListener('click', function () { if (!busy) { el.remove(); send(retryText, true); } });
+      b.addEventListener('click', function () { if (!busy) { el.remove(); send(retry.message, retry); } });
       el.appendChild(b);
     }
     log.appendChild(el);
@@ -141,14 +141,20 @@
     emergency: { icon: '🚨', cls: 'urgency-emergency',  text: 'Seek emergency vet care now' }
   };
 
-  async function send(text, isRetry) {
+  async function send(text, retry) {
     if (busy) return;
     text = text.trim();
     if (!text) return;
-    if (!isRetry) addMessage('user', text);
+    if (!retry) {
+      log.querySelectorAll('.retry').forEach(button => button.remove());
+      addMessage('user', text);
+      input.value = ''; updateCounter();
+    }
+    const pet = document.getElementById('pet').value;
+    const payload = retry || { language: aiLanguage.value, message: text,
+      pet_id: pet ? parseInt(pet, 10) : null, conversation_id: conversationId };
     suggestions.hidden = true;
     if (followUpRow) followUpRow.hidden = true;
-    input.value = ''; updateCounter();
     setBusy(true);
     const typing = document.createElement('div');
     typing.className = 'msg assistant typing';
@@ -156,16 +162,15 @@
     typing.innerHTML = '<span></span><span></span><span></span>'; // static markup, no user data
     log.appendChild(typing); log.scrollTop = log.scrollHeight;
     try {
-      const pet = document.getElementById('pet').value;
       const res = await fetch('/api/ai/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-        body: JSON.stringify({ language: aiLanguage.value, message: text, pet_id: pet ? parseInt(pet, 10) : null, conversation_id: conversationId })
+        body: JSON.stringify(payload)
       });
       const data = await res.json().catch(function () { return {}; });
       typing.remove();
-      if (!res.ok) { showError(data.error || aiLanguage.server, res.status >= 500 || res.status === 429 ? text : null); return; }
-      if (!data.reply) { showError(aiLanguage.server, text); return; }
+      if (!res.ok) { showError(data.error || aiLanguage.server, res.status >= 500 || res.status === 429 ? payload : null); return; }
+      if (!data.reply) { showError(aiLanguage.server, payload); return; }
       if (!conversationId) {
         const sidebar = document.querySelector('.history');
         if (sidebar) {
@@ -214,7 +219,7 @@
       }
     } catch (e) {
       typing.remove();
-      showError(aiLanguage.network, text);
+      showError(aiLanguage.network, payload);
     } finally { setBusy(false); input.focus(); }
   }
 

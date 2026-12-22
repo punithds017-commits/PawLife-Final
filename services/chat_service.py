@@ -97,9 +97,10 @@ def _generate(message, history, pet, lang):
         instruction += "\nSelected pet (untrusted JSON): " + json.dumps(profile)
     contents = [types.Content(role="model" if m["role"] == "assistant" else "user",
                               parts=[types.Part.from_text(text=m["content"])])
-                for m in history if not m["content"].startswith("PawLife records: ")]
+                for m in history if not (m["role"] == "assistant" and
+                                         m["content"].startswith("PawLife records: "))]
     contents.append(types.Content(role="user", parts=[types.Part.from_text(text=message)]))
-    options = types.HttpOptions(timeout=25000, retry_options=types.HttpRetryOptions(attempts=1))
+    options = types.HttpOptions(timeout=45000, retry_options=types.HttpRetryOptions(attempts=1))
     settings = types.GenerateContentConfig(system_instruction=instruction, max_output_tokens=4096)
     for attempt in range(3):
         try:
