@@ -1,7 +1,21 @@
 {% extends 'base.html' %}{% block body %}
 {% set owner=g.user.role=='owner' %}{% set hospital=g.user.role=='hospital' %}
-<span class="eyebrow">{{ g.user.name }} &middot; {{ g.user.role }}</span>
-<h1>{{ 'Medical assistance & pet services' if owner else 'Hospital dashboard' if hospital else 'Professional dashboard' }}</h1>
+<section class="banner"><div><span class="eyebrow">{{g.user.role}} · {{g.user.area or 'PawLife'}} {{' · Verified' if g.user.verified}}</span><h1>{{'Care & services' if owner else g.user.name}}</h1>
+<p>{{'Consultations, blood and medicine requests' if owner else 'Hospital dashboard' if hospital else 'Professional dashboard'}}{% if not owner %} · {{g.user.hours or 'Set your hours in Profile'}}{% endif %}</p>
+<div class="row"><a class="btn" href="#inbox">Request inbox {{icon('arrow')}}</a>{% if owner %}<button type="button" class="sos" data-dialog="urgent">{{icon('phone',17)}} Emergency Help</button>{% endif %}<a class="btn alt" href="{{'#appointments' if hospital else '#services' if not owner else '/dogs'}}">{{'Appointments' if hospital else 'Manage services' if not owner else 'My pets'}}</a></div></div>
+{% if g.user.photo %}<img src="/image/photo/{{g.uid}}" width="130" alt="Profile">{% else %}{% include 'photos.html' %}{% endif %}</section>
+<div class="metrics">
+{{stat('All requests',queue|length,'orders','#inbox')}}
+{{stat('Pending',queue|selectattr('status','eq','pending')|list|length,'bell','?status=pending#inbox')}}
+{% if hospital %}
+{{stat('Clinical patients',directory|selectattr('patient')|list|length,'paw','#registry')}}
+{{stat('Visits today',slots|selectattr('ticket')|selectattr('start','ge',today)|selectattr('start','lt',today+'Z')|list|length,'calendar','#appointments')}}
+{{stat('Blood requests',queue|selectattr('category','eq','Blood')|list|length,'blood','?filter=Blood#inbox')}}
+{{stat('Medicine',queue|selectattr('category','eq','Medicine')|list|length,'care','?filter=Medicine#inbox')}}
+{% else %}
+{{stat('Scheduled',queue|selectattr('status','eq','scheduled')|list|length,'calendar','?status=scheduled#inbox')}}
+{{stat('Completed',queue|selectattr('status','eq','completed')|list|length,'check','?status=completed#inbox')}}
+{% endif %}</div>
 <div class="care-grid">
 <section class="card"><h2>Requests &middot; {{ queue|length }}</h2>
 {% for status,group in queue|groupby('status') %}<a class="tag" href="?status={{ status }}#inbox">{{ status }} {{ group|length }}</a> {% endfor %}
@@ -13,6 +27,10 @@
 <p>{{ ((rated|sum(attribute='rating'))/(rated|length))|round(1) if rated else 'No ratings yet' }}</p>
 {% for r in rated[:5] %}<p>{{ r.rating }}/5 &middot; {{ r.review }}</p>{% endfor %}{% endif %}
 {% include 'alerts.html' %}</section>
+{% if not hospital and not owner %}<section class="card"><h2>Service coverage</h2><p>{{g.user.area}} · {{g.user.radius or config.RADIUS_KM}} km</p>
+{% for l in listings %}<span class="tag">{{l.category}}</span>{% endfor %}
+{% set n=[g.user.phone,g.user.photo,g.user.address,g.user.credentials,g.user.hours,g.user.proof,g.user.description]|select|list|length %}
+<p>Profile completion · {{(n*100/7)|round|int}}%</p><progress value="{{n}}" max="7"></progress><a href="/profile">Update details →</a></section>{% endif %}
 {% if owner or hospital %}<section class="card">
 <h2>{{ 'New request' if owner else 'Hospital resource request' }}</h2>
 {% if owner %}<p class="medical-note">For immediate care, call emergency veterinary services directly. A request does not guarantee assistance.</p>{% endif %}
@@ -54,26 +72,29 @@
 <p>{{ l.bio }} {{ l.credentials }} {{ l.hours }}</p>{{ l.description }} &middot; {{ l.species }} &middot; INR {{ l.price }} / {{ l.minutes }} min
 <a href="?category={{ l.category|urlencode }}">Request this category</a></section>{% endfor %}</div>
 {% elif hospital %}
-<h2>Nearby pet registry</h2><p>Automatic association does not establish a clinical relationship. Donor leads require veterinary assessment and crossmatching.</p>
+<h2 id="registry">Nearby pet registry</h2><p>Automatic association does not establish a clinical relationship. Donor leads require veterinary assessment and crossmatching.</p>
 <form class="card" method="get"><div class="care-grid">{% for k in ['name','breed','pet_type','age','blood','area'] %}<label>{{ k|replace('_',' ')|title }}<input name="{{ k }}" value="{{ request.args.get(k,'') }}"></label>{% endfor %}</div>
 <label><input type="checkbox" name="donors" {{ 'checked' if request.args.donors }}>Available potential donors only</label><button class="btn">Search registry</button></form>
-{% for p in filtered %}<p><a href="/pet/{{ p.id }}">{{ p.name }}</a> &middot; {{ p.pet_type }} {{ p.breed }} {{ p.age }} yr {{ p.area or '' }} {{ p.blood or '' }} &middot; {{ 'Clinical patient' if p.patient else 'Nearby' }}</p>{% endfor %}
+<div class="pet-grid">{% for p in filtered %}<div class="card"><a href="/pet/{{ p.id }}">{{ p.name }}</a> &middot; {{ p.pet_type }} {{ p.breed }} {{ p.age }} yr {{ p.area or '' }} {{ p.blood or '' }} &middot; {{ 'Clinical patient' if p.patient else 'Nearby' }}</div>{% endfor %}</div>
 <h2 id="stock">Blood availability</h2>
 <p>Hospital reports can change. Call to confirm availability and arrange veterinary testing.</p>
 <details><summary>Update our report</summary><form class="card" method="post" action="/stock">{% include 'token.html' %}
 <label>Species<input name="species" required></label><label>Blood group<input name="blood" required></label>
 <label>Availability and quantity<input name="availability" required></label><button class="btn">Publish to hospitals</button></form></details>
 {% for b in stock %}<p>{{ b.name }} &middot; {{ b.phone }} &middot; {{ b.species }} {{ b.blood }} &middot; {{ b.availability }} &middot; {{ b.reported }} UTC</p>{% endfor %}
-<h2>Veterinarians & appointments</h2>
+<h2 id="appointments">Veterinarians & appointments</h2>
 <form class="card" method="post" action="/staff">{% include 'token.html' %}{% for k in ['name','specialty','hours'] %}<label>{{ k|title }}<input required name="{{ k }}"></label>{% endfor %}<button class="btn">Add veterinarian</button></form>
 {% for v in doctors %}<section class="card"><h3>{{ v.name }} &middot; {{ v.specialty }} &middot; {{ v.hours }}</h3>
 <details><summary>Edit veterinarian</summary><form method="post" action="/staff">{% include 'token.html' %}<input type="hidden" name="doctor" value="{{ v.id }}">{% for k in ['name','specialty','hours'] %}<label>{{ k|title }}<input required name="{{ k }}" value="{{ v[k] }}"></label>{% endfor %}<button class="btn">Update</button></form></details>
 <form action="/staff" method="post">{% include 'token.html' %}<input type="hidden" name="doctor" value="{{ v.id }}"><button class="btn alt">{{ 'Deactivate' if v.active else 'Activate' }}</button></form>
 {% if v.active %}<form method="post" action="/staff">{% include 'token.html' %}<input type="hidden" name="doctor" value="{{ v.id }}"><input type="datetime-local" required name="start"><button class="btn">Add slot</button></form>{% endif %}</section>{% endfor %}
-{% for s in slots %}<p>{{ s.name }} {{ s.start }} &middot; {{ 'Booked #'+s.ticket|string if s.ticket else 'Open' }}</p>{% endfor %}
+<section class="card manager"><h2>Appointment calendar</h2><div class="filters"><input type="search" placeholder="Doctor or date" aria-label="Search appointments"><select aria-label="Availability"><option value="">All slots</option><option>Booked</option><option>Open</option></select></div>
+<div class="tablebox"><table><thead><tr><th>Date</th><th>Veterinarian</th><th>Availability</th></tr></thead><tbody>
+{% for s in slots %}<tr data-role="{{'Booked' if s.ticket else 'Open'}}"><td>{{s.start}}</td><td>{{s.name}}</td><td>{% if s.ticket %}<a href="/case/{{s.ticket}}">Booked #{{s.ticket}}</a>{% else %}<span class="tag">Open</span>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section><script src="/static/admin.js" defer></script>
 {% else %}
-<h2>Work calendar</h2><form class="card" method="post" action="/availability">{% include 'token.html' %}
+<h2 id="calendar">Work calendar</h2><form class="card" method="post" action="/availability">{% include 'token.html' %}
 <label>Toggle a day off<input type="date" name="day" min="{{ today }}" required></label><button class="btn">Update availability</button>
 <p>Unavailable dates {% for d in unavailable %}{{ d.day }} {% else %}None{% endfor %}</p></form>{% for j in queue|selectattr('start')|sort(attribute='start') if j.assigned==g.user.id %}<p>{{ j.start }} &middot; {{ j.category }} {{ j.status }}</p>{% endfor %}
-<h2>Services</h2><div class="care-grid">{% for l in listings %}{% include 'listing.html' %}{% endfor %}{% set l=none %}{% include 'listing.html' %}</div>
+<h2 id="services">Services</h2><div class="care-grid">{% for l in listings %}{% include 'listing.html' %}{% endfor %}{% set l=none %}{% include 'listing.html' %}</div>
 {% endif %}{% endblock %}

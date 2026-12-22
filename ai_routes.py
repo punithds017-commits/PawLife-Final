@@ -134,7 +134,12 @@ def init_ai(app, db_path, get_db):
     @page
     def assistant():
         db = get_db()
-        conv = db.execute("SELECT id FROM ai_conversations WHERE user_id=? ORDER BY updated_at DESC LIMIT 1", (g.user["id"],)).fetchone()
+        conversations = db.execute("""SELECT c.id,(SELECT content FROM ai_messages WHERE conversation_id=c.id
+            AND role='user' ORDER BY id LIMIT 1) title FROM ai_conversations c WHERE user_id=?
+            ORDER BY updated_at DESC,id DESC LIMIT 50""",(g.uid,)).fetchall()
+        conv = conversations[0] if conversations else None
+        if "chat" in request.args:
+            conv=next((c for c in conversations if str(c["id"])==request.args["chat"]),None)
         msgs = []
         if conv:
             msgs = [dict(r) for r in db.execute(
@@ -142,7 +147,8 @@ def init_ai(app, db_path, get_db):
         # ?prefill= comes from "Ask AI about this result" on the image screening page
         prefill = request.args.get("prefill", "")[:500]
         return render_template("ai_assistant.html", pets=my_pets(), conversation_id=conv["id"] if conv else None,
-                               messages=msgs, max_chars=config.CHAT_MAX_CHARS, prefill=prefill)
+                               conversations=conversations, messages=msgs, max_chars=config.CHAT_MAX_CHARS,
+                               prefill=prefill)
 
     @bp.get("/ai/image-screening")
     @page
@@ -188,14 +194,19 @@ def init_ai(app, db_path, get_db):
         lang = data.get("language", "auto")
         if lang not in ("auto", "kn", "en", "hi"):
             return _err("Invalid language", 400)
-        try:
-            result = chat_service.answer(message, history, pet, lang)
-        except gemini.Failure as exc:
-            if exc.code == "timeout":
-                return _err("Gemini timed out. Please try again.", exc.status)
-            if exc.code == "empty":
-                return _err("Gemini returned no text. Please retry or rephrase.", exc.status)
-            raise
+        local = account_answer(db, uid, message)
+        if local:
+            app.logger.info("chat source=pawlife")
+            result = dict(reply="PawLife records: " + local, source="pawlife", disclaimer="", urgency="routine")
+        else:
+            try:
+                result = chat_service.answer(message, history, pet, lang)
+            except gemini.Failure as exc:
+                if exc.code == "timeout":
+                    return _err("Gemini timed out. Please try again.", exc.status)
+                if exc.code == "empty":
+                    return _err("Gemini returned no text. Please retry or rephrase.", exc.status)
+                raise
         if not conv_id:
             conv_id = db.execute("INSERT INTO ai_conversations(user_id,created_at,updated_at) VALUES(?,?,?)",
                                  (uid, _now(), _now())).lastrowid
@@ -219,7 +230,7 @@ def init_ai(app, db_path, get_db):
         use_gemini = bool(config.GEMINI_API_KEY) or "language" in request.form
         lang = request.form.get("language", "auto")
         question = request.form.get("message", "").strip()
-        if lang not in ("auto", "kn", "en") or len(question) > config.CHAT_MAX_CHARS:
+        if lang not in ("auto", "kn", "en", "hi") or len(question) > config.CHAT_MAX_CHARS:
             return _err("Invalid language or question length", 400)
         if species not in image_service.SPECIES and not (use_gemini and not species):
             return _err("Choose dog or cat. Other species are not supported yet.", 400)
@@ -309,3 +320,23 @@ def init_ai(app, db_path, get_db):
         return jsonify({"deleted": item_id})
 
     app.register_blueprint(bp)
+
+def account_answer(db, uid, message):
+    """Read only the signed-in owner's records. Never delegate database access."""
+    text = message.lower()
+    if text in ("my orders", "order status", "track order"):
+        rows = db.execute("SELECT id,total,status,payment FROM orders WHERE user_id=? ORDER BY id DESC LIMIT 5", (uid,))
+        return " | ".join(f"#{i} INR {amount}, {s}, payment {p}" for i,amount,s,p in rows) or "No orders found."
+    if text == "my appointments":
+        rows = db.execute("""SELECT day,slot FROM appointments WHERE user_id=? AND cancelled=0
+            AND day>=date('now','localtime') ORDER BY day,slot LIMIT 5""", (uid,))
+        return " | ".join(f"{day} at {slot}" for day,slot in rows) or "No upcoming appointments found. Open Care & services."
+    if text in ("my pet vaccinations", "my pet profile"):
+        rows = db.execute("SELECT name,pet_type,due FROM dogs WHERE user_id=? AND archived=0", (uid,))
+        return " | ".join(f"{name} ({kind}), next vaccination: {due or 'not recorded'}" for name,kind,due in rows) or "No active pets."
+    if text == "shop cat food":
+        terms = [w for w in text.split() if w not in ("shop","find","recommend","products","for","my")]
+        products = db.execute("SELECT * FROM products WHERE stock>0 AND rx=0 ORDER BY price")
+        found = [f"{p['brand']} {p['name']} INR {p['price']} /product/{p['id']}" for p in products
+                 if all(t in ' '.join(str(p[k]) for k in ('brand','name','category','pet')).lower() for t in terms)]
+        return " | ".join(found[:4]) or "No matching products in stock."

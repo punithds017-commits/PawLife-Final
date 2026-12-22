@@ -1,0 +1,34 @@
+{% extends 'base.html' %}{% block body %}
+<h1>Emergency Veterinary Help</h1>
+<p>Call ahead to confirm availability. Distances are straight-line estimates.</p>
+<div class="row"><button id="nearest" class="btn">{{icon('pin')}} Use current location</button><a class="btn alt" href="/care?category=Blood">Request Emergency Blood</a><a class="btn sos" href="/care?category=Emergency">Request urgent care</a></div>
+<p id="nearStatus" role="status">Using your saved profile location when available.</p>
+{% if not hotline %}<div class="card priority">No verified emergency contact is available. <a href="https://www.google.com/maps/search/?api=1&query=emergency+veterinary+hospital+near+me" target="_blank" rel="noopener">Find the nearest veterinary hospital ↗</a></div>{% endif %}
+<div class="care-grid" id="providers">{% for h in emergency_directory %}<article class="card" data-lat="{{h.lat}}" data-lon="{{h.lon}}">
+{% if h.portfolio or h.photo %}<img class="hospitalPhoto" src="/image/{{'portfolio' if h.portfolio else 'photo'}}/{{h.id}}" alt="{{h.name}}">{% endif %}
+<span class="tag">Verified hospital</span><h2>{{h.name}}</h2>
+<p>{{h.address or h.area or 'Address unavailable'}} {{h.city or ''}}</p>
+<p class="distance">{{'%.1f km away'|format(h.km) if h.km!=none else 'Distance unavailable'}}</p>
+<p>Emergency service · {{h.hours or 'Hours unconfirmed'}}</p>
+{% if h.phone %}<h3>{{h.phone}}</h3><a class="btn sos" href="tel:{{h.phone}}">{{icon('phone')}} Call Now</a>{% else %}No verified number available.{% endif %}
+<a class="btn alt" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination={{h.destination|urlencode}}">Get Directions</a></article>{% endfor %}</div>
+<script>
+document.querySelector('#nearest').onclick=()=>{
+ const status=document.querySelector('#nearStatus'),box=document.querySelector('#providers');
+ const fallback=()=>status.textContent='Location unavailable. Use your saved profile location or search Maps.';
+ if(!navigator.geolocation)return fallback();
+ navigator.geolocation.getCurrentPosition(({coords})=>{
+ const rad=x=>x*Math.PI/180;
+ const cards=[...box.children];
+ for(const card of cards){
+ const x=Number(card.dataset.lat),y=Number(card.dataset.lon);
+ const a=Math.sin(rad(x-coords.latitude)/2)**2+Math.cos(rad(x))*Math.cos(rad(coords.latitude))*Math.sin(rad(y-coords.longitude)/2)**2;
+ const km=12742*Math.asin(Math.sqrt(Math.min(1,a)));
+ card.km=Number.isFinite(km)?km:Infinity;
+ if(Number.isFinite(km))card.querySelector('.distance').textContent=km.toFixed(1)+' km away';
+ }
+ box.append(...cards.sort((a,b)=>a.km-b.km));
+ status.textContent='Sorted by distance where coordinates are available.';
+ },fallback,{timeout:10000});
+};
+</script>{% endblock %}

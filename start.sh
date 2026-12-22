@@ -3,6 +3,7 @@
 # Requirements: Python 3.9 or newer
 
 set -e
+cd "$(dirname "$0")"
 echo "=== PawLife setup ==="
 
 # Check Python

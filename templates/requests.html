@@ -1,7 +1,18 @@
 {% extends "base.html" %}{% block body %}
 <h1>Blood requests</h1>
+<div class="filters"><label>Find by clinic, species, city or blood group<input type="search" id="searchBlood"></label>
+<label>Priority<select id="priority"><option value="">All requests</option><option value="priority">Urgent and open</option></select></label></div>
+<script>
+document.addEventListener('input',()=>{
+ const query=document.querySelector('#searchBlood').value.toLowerCase().trim();
+ const urgent=document.querySelector('#priority').value;
+ document.querySelectorAll('.blood-entry').forEach(row=>{
+ row.hidden=!row.textContent.toLowerCase().includes(query)||(urgent&&!row.classList.contains(urgent));
+ });
+});
+</script>
 <p class="medical-note">Matches are preliminary and species-specific. Blood groups may be complex, and an exact label does not prove compatibility. A veterinarian must assess donor health and perform crossmatching before transfusion.</p>
-{% for r, matches, resp in items %}<div class="card"><b>{{ r['pet_type'] or 'Dog' }} blood request: {{ r['blood'] }}</b>
+{% for r, matches, resp in items %}<div class="card blood-entry {{ 'priority' if r.urgency=='Urgent' and r.status=='open' }}"><b>{{ r['pet_type'] or 'Dog' }} blood request: {{ r['blood'] }}</b>
 <span class="tag {{ 'red' if r['urgency']=='Urgent' }}">{{ r['urgency'] }}</span> <span class="tag">{{ r['status'] }}</span><br>
 {{ r['clinic'] }}, {{ r['city'] }}<br>{% if g.user and g.user.id==r.user_id %}<span class="muted">{{ r['note'] }}</span>{% endif %}
 {% if r['status']=='open' and matches %}<form method="post" action="{{ url_for('offer', rid=r['id']) }}" class="row"><input type="hidden" name="csrf" value="{{ csrf_token }}">

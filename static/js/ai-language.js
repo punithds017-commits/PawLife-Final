@@ -4,7 +4,7 @@ const aiLanguage = (() => {
   const key = 'pawlife.responseLanguage';
   try {
     const saved = localStorage.getItem(key);
-    if (['auto', 'en', 'kn'].includes(saved)) select.value = saved;
+    if (['auto', 'en', 'kn', 'hi'].includes(saved)) select.value = saved;
   } catch {}
   select.addEventListener('change', () => {
     try { localStorage.setItem(key, select.value); } catch {}

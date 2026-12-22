@@ -1,27 +1,11 @@
-{% extends "base.html" %}{% block body %}
-<div class="auth-shell">
-  <div class="auth-panel auth-illustration">
-    <span class="eyebrow light">PawLife</span>
-    <h1>{{ 'Create your pet care profile' if mode=='register' else 'Welcome back to PawLife' }}</h1>
-    <p>Track your pet’s health, connect with support, and shop with confidence.</p>
-    <ul>
-      <li>🐾 Secure pet profiles</li>
-      <li>💝 Donation matching</li>
-      <li>🩺 Vet consult booking</li>
-    </ul>
-  </div>
-
-  <div class="auth-panel auth-form-panel">
-    <h2>{{ 'Create account' if mode=='register' else 'Log in' }}</h2>
-    <form method="post" class="auth-form"><input type="hidden" name="csrf" value="{{ csrf_token }}">
-      {% if mode=='register' %}<label>Name or hospital name<input name="name" required></label>
-  <label>Account type<select name="role"><option value="owner">Pet owner</option><option value="hospital">Hospital administrator</option><option value="professional">Pet service professional</option></select></label>
-  {% include "location.html" %}<small>Providers complete verification under My profile. Use at least 10 password characters.</small>{% endif %}
-      <label>Email<input name="email" type="email" required></label>
-      <label>Password<input name="password" type="password" {% if mode=='register' %}minlength="10"{% endif %} required></label>
-      <button class="btn">{{ 'Create account' if mode=='register' else 'Log in' }}</button>
-      <p class="muted">{% if mode=='register' %}Have an account? <a href="{{ url_for('login') }}">Log in</a>{% else %}New here? <a href="{{ url_for('register') }}">Create account</a>{% endif %}</p>
-    </form>
-  </div>
-</div>
-{% endblock %}
+{% extends 'base.html' %}{% block body %}
+<div class="auth-shell"><div class="auth-panel auth-art"><h1>Here for every paw.</h1><p>From the first checkup to everyday care.</p></div>
+<div class="auth-panel"><span class="eyebrow">PawLife account</span><h1>{{{'login':'Welcome back','register':'Create account','forgot':'Recover access'}[mode]}}</h1>
+<form method="post">{% include 'token.html' %}
+{% if mode=='register' %}<label>Full name or hospital name<input name="name" required autocomplete="name"></label><label>Account type<select name="role"><option value="owner">Pet owner</option><option value="hospital">Veterinary hospital</option><option value="professional">Pet service professional</option></select></label><details><summary>Location for nearby care</summary>{% include 'location.html' %}</details><p>Providers complete verification in their profile.</p>{% endif %}
+<label>Email<input name="email" type="email" required autocomplete="email"></label>
+{% if mode=='forgot' %}<p>Request an operator-assisted reset. Verify your identity with your PawLife operator within 30 minutes.</p><button class="btn">Request reset</button>
+{% else %}<label>Password<input name="password" id="secret" type="password" required autocomplete="{{'current-password' if mode=='login' else 'new-password'}}" {% if mode=='register' %}minlength="10" placeholder="At least 10 characters"{% endif %}></label>
+<div class="row">{% if mode=='login' %}<label><input type="checkbox" name="remember"> Remember me</label>{% endif %}<label><input type="checkbox" onchange="document.getElementById('secret').type=this.checked?'text':'password'"> Show password</label></div>
+<button class="btn" style="width:100%">{{'Log in' if mode=='login' else 'Create account'}} {{icon('arrow')}}</button>{% endif %}</form>
+<div class="line">{% if mode=='login' %}<a href="/forgot">Forgot password?</a><a href="/register">Create account</a>{% else %}<a href="/login">Back to login</a>{% endif %}</div></div></div>{% endblock %}

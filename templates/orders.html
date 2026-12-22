@@ -1,0 +1,66 @@
+{% extends 'base.html' %}{% block body %}
+{% if order %}
+{% set o=order %}
+<a href="/orders">← My orders</a>
+{% if (sim and sim.current=='completed') or o.status=='confirmed' %}<nav class="journey" aria-label="Checkout progress">{% for label in ['Cart','Address','Payment','Confirmation'] %}<button class="reached" disabled><b>{{icon('check',16)}}</b>{{label}}</button>{% endfor %}</nav>{% endif %}
+<div class="split receipt checkout-page">
+<section class="card pay">
+{% if sim and sim.current!='completed' %}
+<span class="eyebrow">PawLife · UPI simulation</span>
+<h1>Scan & Pay</h1><div class="qr-amount">₹{{o.total}}</div><p>{{o.payment_method}} · {{sim.reference}}</p>
+<form method="post" id="simulation" action="/orders/{{o.id}}/simulate">
+{% include 'token.html' %}<input type="hidden" name="token" value="{{sim.token}}">
+{% if sim.current=='pending' %}
+<div id="pending">{% if not scanning %}
+<div class="code"><img src="/orders/{{o.id}}/qr.png?v={{sim.expires}}" alt="Internal PawLife simulation QR for order {{o.id}}"></div>
+<p>Open in a signed-in PawLife browser or simulate a scan.</p>
+{% endif %}
+<div class="upi-names">{% for name in ['Google Pay','PhonePe','Paytm','BHIM UPI'] %}<span>{{name}}</span>{% endfor %}</div>
+<strong class="timer" data-seconds="{{sim.expires-now}}">05:00</strong>
+{% if scanning %}<button class="btn" name="action" value="complete">Complete simulation</button>
+<button name="action" value="fail">Simulate failure</button>
+{% else %}<a class="btn" href="/orders/{{o.id}}/scan/{{sim.token}}">{{icon('qr')}} Simulate scan</a>{% endif %}</div>
+{% else %}<h2>Simulation {{sim.current}}</h2>{% endif %}
+{% if sim.current!='cancelled' %}<div class="row center"><button name="action" value="renew">Regenerate QR</button><button name="action" value="cancel" class="danger">Cancel payment</button></div>{% else %}<a href="/shop">Continue shopping</a>{% endif %}
+</form>
+<div id="processing" hidden role="status"><h2>Processing Payment</h2><p>Simulation · {{sim.reference}} · ₹{{o.total}}</p></div>
+<script>
+(()=>{
+const form=document.querySelector('#simulation'),clock=form.querySelector('.timer');
+if(clock){
+ const end=Date.now()+1000*Number(clock.dataset.seconds);
+ const timer=setInterval(()=>{
+ const s=Math.max(0,Math.ceil((end-Date.now())/1000));
+ clock.style.setProperty('--left',s*1.2+'deg');clock.textContent=[Math.floor(s/60),s%60].map(x=>String(x).padStart(2,'0')).join(':');
+ if(!s){clearInterval(timer);document.querySelector('#pending').textContent='QR expired. Generate a new code.'}
+ },250);
+}
+form.onsubmit=e=>{
+ if(e.submitter?.value==='complete'){
+ e.preventDefault();form.hidden=true;document.querySelector('#processing').hidden=false;
+ const action=document.createElement('input');action.name='action';action.value='complete';form.append(action);
+ setTimeout(()=>form.submit(),1500)
+ }
+}
+})();
+</script>
+{% else %}
+<div class="thankyou"><img src="/static/companion.jpg" alt="Pug"><img src="/static/cat.jpg" alt="Cat"><div class="success">{{icon('check',42)}}</div></div>
+<h1>{{'Order Placed Successfully' if sim or o.status=='confirmed' else o.status|title}}</h1>
+<p>{{o.payment_method}} · {{'Simulation complete' if sim else o.status}}{% if not sim and o.payment=='due' %} · Pay on delivery{% endif %}</p>
+{% if sim %}<small>{{sim.reference}}</small>{% endif %}
+<a href="#orderDetails" class="btn wide">View Order Details</a>
+<a class="btn alt wide" href="/orders/{{o.id}}/receipt">Download Order Summary</a>
+<a href="/shop">Continue Shopping →</a>
+{% endif %}
+{% if sim %}<p class="notice">No real payment will be collected.</p>{% endif %}
+</section>
+<section class="card" id="orderDetails"><span class="eyebrow">Order summary</span><h2>PL-{{'%06d'|format(o.id)}}</h2>{{o.created}}
+{% for i in lines %}<div class="line"><a href="/product/{{i.pid}}">{{i.name}} × {{i.qty}}</a><b>₹{{i.price*i.qty}}</b></div>{% endfor %}
+<div class="line">Savings <b>₹{{o.discount}}</b></div><div class="line">Total <b>₹{{o.total}}</b></div>
+<h3>Delivery address</h3>{{o.address}}, {{o.city}}</section></div>
+{% else %}
+<h1>My orders</h1>
+{% for o in orders %}<a class="card line" href="/orders/{{o.id}}"><div><b>PL-{{'%06d'|format(o.id)}}</b><p>{{o.created}} · {{o.payment_method}}</p></div><span class="tag">{{'Simulation · '+o.current if o.reference else o.status+' · '+o.payment}}</span><b>₹{{o.total}}</b>{{icon('arrow')}}</a>
+{% else %}<div class="card">Your orders will appear here. <a href="/shop">Browse the shop</a></div>{% endfor %}
+{% endif %}{% endblock %}

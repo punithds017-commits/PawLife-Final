@@ -1,0 +1,32 @@
+{% macro icon(k,size=20) -%}
+{% set paths={
+'paw':'M7 13c-7 9 1 10 5 7 5 3 12 1 5-7q-5-7-10 0 M3 8v2 M9 3v3 M15 3v3 M21 8v2',
+'home':'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+'blood':'M12 2Q4 11 5 15a7 7 0 0 0 14 0Q20 11 12 2Z M9 15q0 2 2 3',
+'care':'M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z',
+'ai':'M10 3Q10 12 2 12Q10 12 10 21Q10 12 18 12Q10 12 10 3Z M19 2v6 M16 5h6 M19 16v5 M16.5 18.5h5',
+'camera':'M3 6h5l2-3h4l2 3h5v14H3Z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+'shop':'M4 8h16l1 13H3Z M8 10V6a4 4 0 0 1 8 0v4',
+'cart':'M2 3h3l3 13h11l3-10H6 M9 20h1 M18 20h1',
+'exit':'M10 3H3v18h7 M9 12h13 M17 7l5 5-5 5',
+'user':'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 8 0 0 1 16 0',
+'orders':'M5 3h14v18l-4-2-3 2-3-2-4 2Z M9 8h6 M9 12h6',
+'heart':'M12 21 3 12C-2 5 7 0 12 6C17 0 26 5 21 12Z',
+'menu':'M3 5h18M3 12h18M3 19h18',
+'moon':'M21 13A9 9 0 1 1 11 3A8 8 0 0 0 21 13Z',
+'bell':'M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3Z M10 21h4',
+'plus':'M4 12h16M12 4v16',
+'calendar':'M3 5h18v16H3ZM7 3v4M17 3v4M3 10h18M7 14h2M14 14h2M7 17h2',
+'search':'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+'wallet':'M20 8H5a2 2 0 0 1 0-4h13v4 M3 6v12a2 2 0 0 0 2 2h15V8 M21 12h-5a2 2 0 1 0 0 4h5Z',
+'phone':'M6 3H3c-2 10 8 20 18 18v-5l-5-2-2 2a17 17 0 0 1-6-6l2-2-2-5Z',
+'trash':'M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7',
+'pin':'M12 22C-12-3 36-3 12 22Z M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+'lock':'M5 10h14v11H5Z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
+'truck':'M2 5h12v12H8 M4 17H2V5 M14 9h4l4 5v3h-2 M14 17h2 M8 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M20 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+'check':'M4 12l5 5L20 6',
+'qr':'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h3v3h4M14 21h3M21 21v-1',
+'arrow':'M4 12h16M14 6l6 6-6 6','close':'M5 5l14 14M19 5 5 19'} %}
+<svg width="{{size}}" height="{{size}}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="{{ 2.6 if k=='paw' else 1.8 }}" stroke-linecap="round" stroke-linejoin="round"><path d="{{ paths.get(k,paths.home) }}"/></svg>
+{%- endmacro %}
+{% macro stat(label,n,k,link) %}<a class="card stat" href="{{link}}"><i class="tile {{k}}">{{icon(k)}}</i><div><b>{{n}}</b><small>{{label}}</small></div></a>{% endmacro %}

@@ -1,0 +1,14 @@
+﻿Dog|Food|Pedigree:Adult Dry Dog Food chicken & vegetables:3 kg:799;Royal Canin:Puppy Food Medium:1 kg:965;Drools:Chicken and Egg Dog Food:3 kg:699;Farmina:N&D Dog Food lamb and blueberry:2.5 kg:2399;Barkway:Oat dog biscuits:300 g:210;Barkway:Twisted dental chews:7 sticks:275;Barkway:Chicken training treats:100 g:185
+Dog|Walking|Trailpet:Reflective dog collar:M:299;Trailpet:Adjustable padded harness:L:849;Trailpet:Braided dog leash:1.5 m:475;Trailpet:Engravable identification tag:30 mm:160;Trailpet:Waterproof rain jacket:M:620;Trailpet:Waste bags:60 bags:170;Trailpet:Clip-on bag dispenser:8 cm:149
+Dog|Comfort|Nestpaw:Bolster dog bed:75 cm:1599;Nestpaw:Fleece pet blanket:90 cm:549;Nestpaw:Absorbent training pads:20 pads:460;Nestpaw:Foldable travel carrier:60 cm:2450
+Dog|Play|Barkway:Textured rubber chew toy:12 cm:265;Barkway:Floating fetch ring:18 cm:340;Barkway:Snuffle mat:45 cm:745;Barkway:Canvas flying disc:22 cm:249
+Cat|Food|Whiskas:Adult Cat Food ocean fish:1.2 kg:455;Royal Canin:Kitten Food:400 g:499;Me-O:Cat Food tuna:1.2 kg:495;Purrden:Salmon cat treats:60 g:175
+Cat|Comfort|Purrden:Clumping cat litter:5 kg:490;Purrden:Covered litter box:50 cm:1299;Purrden:Sisal scratching post:55 cm:945;Purrden:Window hammock:48 cm:765;Purrden:Cave cat bed:42 cm:1099;Purrden:Ventilated cat carrier:45 cm:1490;Purrden:Slotted litter scoop:25 cm:135
+Cat|Play|Purrden:Catnip fabric fish:15 cm:210;Purrden:Rolling ball track:28 cm:550;Purrden:Cork chase balls:4 pieces:230
+Dog|Grooming|Softcoat:Oat dog shampoo:250 ml:325;Softcoat:Rounded grooming brush:18 cm:245;Softcoat:Safety nail clippers:M:360;Softcoat:Unscented pet wipes:80 sheets:230;Softcoat:Dual ended pet toothbrush:21 cm:145;Softcoat:Chicken pet toothpaste:75 g:195;Softcoat:Silicone grooming gloves:1 pair:275;Softcoat:Microfibre drying towel:80 cm:325
+Cat|Grooming|Softcoat:Fragrance free cat shampoo:200 ml:310;Softcoat:Fine tooth cat comb:14 cm:210
+All|Feeding|Nestpaw:Stainless steel feeding bowl:700 ml:245;Nestpaw:Automatic gravity water dispenser:3 L:695;Nestpaw:Non-slip feeding mat:50 cm:310;Nestpaw:Sealed food container:5 L:485
+Bird|Feeding|Wingseed:Hanging bird feeder:350 ml:340;Wingseed:Budgie bird food:500 g:195;Wingseed:Steel cage cup:120 ml:129
+Fish|Aquarium|Reefline:Air stone:50 mm:95;Reefline:Aquarium sponge filter:60 L:365;Reefline:Tropical fish food flakes:100 g:240;Reefline:Glass aquarium thermometer:12 cm:170;Reefline:Fine mesh fish net:10 cm:129
+Rabbit|Small animals|Meadow:Timothy rabbit food pellets:1 kg:395;Meadow:Grass hay:500 g:285;Meadow:Woven willow tunnel:35 cm:680;Meadow:Wooden hideaway:40 cm:925
+Hamster|Small animals|Meadow:Silent exercise wheel:25 cm:790;Meadow:Paper bedding:10 L:465

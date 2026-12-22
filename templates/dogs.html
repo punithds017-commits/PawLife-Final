@@ -11,7 +11,7 @@
   <div class="card pet-card">
     <div class="pet-card-head">
       <div class="pet-card-title">
-        <span class="pet-avatar">{{ '🐶' if d['pet_type']|lower == 'dog' else '🐱' if d['pet_type']|lower == 'cat' else '🐾' }}</span>
+        {% if d.photo %}<img width="58" src="/image/pet/{{d.id}}" alt="{{d.name}}">{% else %}<span class="tile">{{icon('paw')}}</span>{% endif %}
         <div>
           <b>{{ d['name'] }}</b>
           <span class="pet-badge">{{ d['pet_type'] or 'Pet' }}</span>
@@ -49,7 +49,7 @@
 {% endif %}
 
 <h2 style="margin-top:28px;">{{ 'Edit' if edit_pet else 'Add' }} a pet</h2>
-<form method="post" action="{{ url_for('edit_pet', pet_id=edit_pet.id) if edit_pet else url_for('dogs') }}" enctype="multipart/form-data" class="card narrow"><input type="hidden" name="csrf" value="{{ csrf_token }}">
+<form method="post" action="{{ url_for('edit_pet', pet_id=edit_pet.id) if edit_pet else url_for('dogs') }}" enctype="multipart/form-data" id="newpet" class="card narrow"><input type="hidden" name="csrf" value="{{ csrf_token }}">
   <label>Species<input name="pet_type" list="pet-types" placeholder="e.g. Dog, Cat, Horse" required value="{{ edit_pet.pet_type if edit_pet else '' }}"></label>
   <datalist id="pet-types">{% for type in pet_types %}<option value="{{ type }}">{% endfor %}</datalist>
   <label>Name<input name="name" required value="{{ edit_pet.name if edit_pet else '' }}"></label>

@@ -1,0 +1,7 @@
+<dialog id="urgent"><div class="urgentHead"><button class="push" data-close aria-label="Close">{{icon('close')}}</button>{{icon('phone',32)}}<h2>Emergency Veterinary Help</h2></div>
+{% if hotline %}<h3>{{hotline.name}} · {{hotline.city}}</h3><a class="hotline" href="tel:{{hotline.phone}}">{{hotline.phone}}</a>
+<p>Verified number · {{hotline.hours or 'Hours unconfirmed'}}</p><a class="btn wide sos" href="tel:{{hotline.phone}}">{{icon('phone')}} Call Now</a>
+{% else %}<p>No verified emergency number is available. Go to the nearest veterinary hospital.</p>{% endif %}
+<a class="btn wide" href="/emergency">Find Nearest Hospital</a><a class="btn alt wide" href="/care?category=Blood">{{icon('blood')}} Request Emergency Blood</a>
+<a class="btn alt wide" target="_blank" rel="noopener" href="{{'https://www.google.com/maps/dir/?api=1&destination='+(hotline.destination|urlencode) if hotline else 'https://www.google.com/maps/search/?api=1&query=emergency+veterinary+hospital+near+me'}}">Get Directions</a>
+<small>Call ahead to confirm availability. Don’t wait for an online reply in an emergency.</small></dialog>

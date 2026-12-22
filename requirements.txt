@@ -7,3 +7,5 @@ Pillow>=10.0
 pytest>=8.0
 onnxruntime>=1.17  # in-process CPU inference for image screening (no GPU or separate service needed)
 onnx>=1.14         # needed only for the smoke-test model builder; safe to remove in production after models/ is committed
+
+qrcode[pil]>=8,<9

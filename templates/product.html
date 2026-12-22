@@ -1,0 +1,6 @@
+{% extends 'base.html' %}{% block body %}
+<a href="/shop">← Shop</a><div class="shelf"><article class="card">{% include 'item.html' %}<p>{{ p.info }}</p>Product #{{ p.id }} · {{ p.pet or p.category }}</article>
+<section class="card"><h2>Buyer reviews</h2>
+{% for r in reviews %}<p>{{ r.stars }}/5 · {{ r.body }}</p>{% else %}No reviews yet.{% endfor %}
+<form method="post">{% include 'token.html' %}<label>Stars<input name="stars" type="number" min="1" max="5" required></label><textarea aria-label="Review" required name="body" maxlength="600"></textarea><button class="btn">Review verified purchase</button></form></section></div>
+{% for label,group in [('Related',related),('Recently viewed',recent)] %}<h2>{{ label }}</h2>{% for r in group if r %}<p><a href="/product/{{ r.id }}">{{ r.name }}</a> · ₹{{ r.price }}</p>{% endfor %}{% endfor %}{% endblock %}

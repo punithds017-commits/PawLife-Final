@@ -132,3 +132,12 @@ playwright-report/
 /wheels/
 /PawLife-Portable.zip
 /pawlife-team.db*
+*.zip
+*.py[cod]
+*.tmp.*
+*.bak
+/sample.jpeg
+/screenshots/
+.envrc
+*.envrc
+*.env.local

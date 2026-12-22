@@ -1,90 +1,33 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="csrf-token" content="{{ csrf_token }}">
-<title>PawLife</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">{% block head %}{% endblock %}</head>
-<body>
-<div class="app-shell">
-  <aside class="sidebar" id="sidebar">
-    <div class="brand-wrap">
-      <a class="logo" href="{{ url_for('home') if not g.user else url_for('dashboard') }}">🐾 PawLife</a>
-      <div style="display:flex;gap:6px;align-items:center">
-        <button id="themeToggle" class="theme-toggle" type="button" aria-label="Toggle theme">🌙</button>
-        <button id="sidebarClose" class="sidebar-close" type="button" aria-label="Close menu">✕</button>
-      </div>
-    </div>
-    <nav class="side-nav">
-      {% if g.user %}
-        <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint == 'dashboard' else '' }}"><span>🏠</span> Dashboard</a>
-        <a href="/profile">My profile</a>{% if g.user.role=="owner" %}
-        <a href="{{ url_for('blood_requests') }}" class="{{ 'active' if request.endpoint == 'blood_requests' else '' }}"><span>💝</span> Donate</a>
-        <a href="{{ url_for('dogs') }}" class="{{ 'active' if request.endpoint in ('dogs','edit_pet') else '' }}"><span>🐾</span> My pets</a>
-        <a href="{{ url_for('consult') }}" class="{{ 'active' if request.endpoint == 'consult' else '' }}"><span>🩺</span> Care &amp; services</a>
-        <a href="{{ url_for('ai.assistant') }}" class="{{ 'active' if request.endpoint == 'ai.assistant' else '' }}"><span>💬</span> AI assistant</a>
-        <a href="{{ url_for('ai.image_screening') }}" class="{{ 'active' if request.endpoint == 'ai.image_screening' else '' }}"><span>📷</span> Image screening</a>
-        <a href="{{ url_for('shop') }}" class="{{ 'active' if request.endpoint == 'shop' else '' }}"><span>🛍️</span> Shop</a>
-        <a href="{{ url_for('cart') }}" class="{{ 'active' if request.endpoint == 'cart' else '' }}"><span>🛒</span> Cart ({{ cart_count }})</a>
-      {% endif %}
-      {% else %}
-        <a href="{{ url_for('home') }}"><span>🏠</span> Home</a>
-        <a href="{{ url_for('blood_requests') }}"><span>💝</span> Donate</a>
-        <a href="{{ url_for('shop') }}"><span>🛍️</span> Shop</a>
-        <a href="{{ url_for('login') }}"><span>🔐</span> Log in</a>
-      {% endif %}
-    </nav>
-    <div class="sidebar-footer">
-      {% if g.user %}<span class="pts">{{ g.user['points'] }} paw points</span><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn alt">Log out</button></form>{% else %}<a href="{{ url_for('login') }}">Log in</a>{% endif %}
-    </div>
-  </aside>
-
-  <!-- Mobile header bar -->
-  <header class="mobile-header">
-    <button id="menuBtn" class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">☰</button>
-    <a class="logo mobile-logo" href="{{ url_for('home') if not g.user else url_for('dashboard') }}">🐾 PawLife</a>
-    <span class="pts mobile-pts">{{ g.user['points'] if g.user else '' }}</span>
-  </header>
-  <div id="sidebar-overlay" class="sidebar-overlay"></div>
-
-  <main class="content-area" {% if g.user and request.endpoint in ['dashboard','network.center','network.detail','blood_requests','network.card'] %}data-live="{{ g.user.id }}"{% endif %}>
-    {% for m in get_flashed_messages() %}<div class="toast" role="alert">{{ m }}</div>{% endfor %}
-    {% block body %}{% endblock %}
-  </main>
+{% from "icons.html" import icon,stat %}
+{% set role=g.user.role if g.user else 'guest' %}
+{% set title={'network.center':'Care & services' if role=='owner' else role|title+' dashboard','network.account':'My profile','ai.assistant':'PawLife AI','ai.image_screening':'Image screening','dogs':'My pets','blood_requests':'Blood donation','receipt':'Order details','network.card':'Medical records','landing':'Welcome'}.get(request.endpoint,(request.endpoint or 'PawLife').split('.')[-1]|replace('_',' ')|title) %}
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="{{csrf_token}}">
+<link rel="icon" href="/static/mark.svg"><title>{{title}} · PawLife</title>{% block head %}{% endblock %}<link rel="stylesheet" href="/static/premium.css?v=checkout3"><link rel="stylesheet" href="/static/checkout.css?v=3"></head>
+<body class="{{role}} {{'embedded' if request.endpoint=='ai.assistant' and request.args.panel}}"><script>if(localStorage.getItem('pawlife-theme')==='dark')document.body.classList.add('dark-mode')</script>
+{% set nav=[('home','Dashboard','/dashboard')] if g.user else [('home','Home','/landing'),('blood','Donate','/requests'),('shop','Pet shop','/shop'),('cart','Cart','/cart'),('user','Log in','/login')] %}
+{% if role=='owner' %}{% set nav=nav+[('paw','My pets','/dogs'),('calendar','Care & services','/care'),('blood','Blood donation','/requests'),('ai','PawLife AI','/ai/assistant'),('camera','Image screening','/ai/image-screening'),('shop','Pet shop','/shop'),('heart','Wishlist','/shop?saved=1'),('orders','My orders','/orders'),('cart','Cart','/cart')] %}
+{% elif role=='admin' %}{% set nav=nav+[('user','Verifications','/care#accounts'),('phone','Emergency contacts','/care#emergencyContacts'),('shop','Products','/care#products'),('orders','Orders','/care#orders')] %}
+{% elif role in ['hospital','professional'] and g.user.verified %}{% set nav=nav+[('orders','Request inbox','/care#inbox')]+([('paw','Pet registry','/care#registry'),('blood','Blood availability','/care#stock'),('calendar','Appointments','/care#appointments')] if role=='hospital' else [('calendar','Work calendar','/care#calendar'),('care','Services','/care#services')]) %}{% endif %}
+<aside id="sidebar"><div class="row"><a class="brand" href="/"><i>{{icon('paw',26)}}</i>PawLife</a><button class="mobile" id="sidebarClose" aria-label="Close menu">{{icon('close')}}</button></div>
+<small>{{ {'owner':'Pet owner','professional':'Service partner','hospital':'Veterinary hospital','guest':'Explore','admin':'Administrator'}[role] }}</small>
+<nav>{% for k,l,url in nav %}{% if k=='shop' and role=='owner' %}<small>Shopping</small>{% endif %}
+<a href="{{url}}" title="{{l}}" class="{{'active' if request.full_path.rstrip('?')==url or (k=='home' and role!='owner' and request.path=='/care')}}">{{icon(k)}}<span>{{l}}</span></a>{% endfor %}{% if role=='owner' %}<button class="sos" data-dialog="urgent">{{icon('phone')}}<span>Emergency Help</span></button>{% endif %}</nav>
+<div class="foot">{% if g.user %}<a href="/profile">{{icon('user')}}<span>Profile & settings</span></a>{% endif %}
+<button id="themeToggle" title="Change theme">{{icon('moon')}}<span>Change theme</span></button>
+{% if g.user %}<form action="/logout" method="post">{% include 'token.html' %}<button title="Log out">{{icon('exit')}}<span>Log out</span></button></form><a href="/profile"><b class="avatar">{{g.user.name[0]}}</b><span>{{g.user.name}}</span></a>{% endif %}</div></aside>
+<div id="shade"></div>
+<div class="workspace">
+<header><button id="menuBtn" aria-label="Toggle navigation" aria-controls="sidebar">{{icon('menu')}}</button><div class="crumb">PawLife &nbsp; / &nbsp; </div><strong>{{title}}</strong>
+<div class="row push">{% if role=='owner' %}<form action="/shop" class="searchbox">{{icon('search',17)}}<input aria-label="Find products" name="q" placeholder="Search pet essentials"></form><a href="/cart" aria-label="Cart">{{icon('cart')}} {{cart_count}}</a>{% endif %}
+<button data-theme aria-label="Change theme">{{icon('moon')}}</button>
+{% if g.user %}{% if role!='admin' %}<a href="{{'/dashboard' if role=='owner' else '/care'}}#alerts" title="Notifications">{{icon('bell')}}{% if g.unread %}<sup>{{g.unread}}</sup>{% endif %}</a>{% endif %}
+<details class="account"><summary class="avatar" aria-label="Account">{{g.user.name[0]}}</summary><div class="card"><b>{{g.user.name}}</b><a href="/profile">Settings</a><form method="post" action="/logout">{% include 'token.html' %}<button>Log out</button></form></div></details>
+{% else %}<a href="/login">Log in</a><a class="btn" href="/register">Join</a>{% endif %}</div></header>
+{% for m in get_flashed_messages() %}<div class="toast" role="alert">{{m}}</div>{% endfor %}
+<main class="content-area" {% if g.user and role!='admin' and request.endpoint in ['dashboard','network.center','network.detail','blood_requests','network.card'] %}data-live="{{g.user.id}}"{% endif %}>{% block body %}{% endblock %}</main>
+{% if role=='owner' %}<footer class="row"><strong>PawLife</strong><button class="sos" data-dialog="urgent">{{icon('phone')}} Emergency Help</button></footer>
+{% include "emergency_dialog.html" %}<button class="emergencyFloat sos" aria-label="Emergency Help" data-dialog="urgent">{{icon('phone')}}</button>
+<nav class="bottom"><button class="sos" aria-label="Emergency Help" data-dialog="urgent">{{icon('phone',18)}}Help</button>{% for k,l,url in nav if k in ['home','paw','calendar','shop','orders'] %}<a href="{{url}}" aria-label="{{l}}">{{icon(k)}}{{l.split()[0] if k=='home' else {'paw':'Pets','calendar':'Care','shop':'Shop','orders':'Orders'}[k]}}</a>{% endfor %}</nav>
+{% if request.endpoint!='ai.assistant' %}<button class="float" aria-label="Ask PawLife AI" data-dialog="chatPanel" onclick="document.querySelector('#chatPanel iframe').src='/ai/assistant?panel=1'">{{icon('ai',23)}}</button><dialog id="chatPanel"><div class="line"><a href="/ai/assistant">Open full chat ↗</a><button data-close>Close</button></div><iframe title="PawLife AI"></iframe></dialog>{% endif %}{% endif %}
 </div>
-<script>
-  const body = document.body;
-  const btn = document.getElementById('themeToggle');
-  const saved = localStorage.getItem('pawlife-theme');
-  if (saved === 'dark') { body.classList.add('dark-mode'); if (btn) btn.textContent = '☀️'; }
-  btn && btn.addEventListener('click', () => {
-    const isDark = body.classList.toggle('dark-mode');
-    localStorage.setItem('pawlife-theme', isDark ? 'dark' : 'light');
-    btn.textContent = isDark ? '☀️' : '🌙';
-  });
-
-  // Mobile sidebar toggle
-  const sidebar = document.getElementById('sidebar');
-  const overlay = document.getElementById('sidebar-overlay');
-  const menuBtn = document.getElementById('menuBtn');
-  const closeBtn = document.getElementById('sidebarClose');
-  function openSidebar() {
-    sidebar.classList.add('open');
-    overlay.classList.add('visible');
-    menuBtn.setAttribute('aria-expanded', 'true');
-    document.body.style.overflow = 'hidden';
-  }
-  function closeSidebar() {
-    sidebar.classList.remove('open');
-    overlay.classList.remove('visible');
-    menuBtn.setAttribute('aria-expanded', 'false');
-    document.body.style.overflow = '';
-  }
-  menuBtn && menuBtn.addEventListener('click', openSidebar);
-  closeBtn && closeBtn.addEventListener('click', closeSidebar);
-  overlay && overlay.addEventListener('click', closeSidebar);
-
-  // Auto-dismiss toasts
-  document.querySelectorAll('.toast').forEach(function(t) {
-    t.classList.add('toast-show');
-    setTimeout(function() { t.classList.remove('toast-show'); }, 4000);
-  });
-</script>
-<script src="/static/network.js"></script></body></html>
+<script src="/static/shell.js?v=3"></script><script src="/static/network.js?v=3"></script></body></html>

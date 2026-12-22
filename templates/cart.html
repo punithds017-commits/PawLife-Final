@@ -1,56 +1,41 @@
-{% extends "base.html" %}{% block body %}
-<h1>Your cart</h1>
-{% for p, q in rows %}<div class="card row"><span>{{ p['name'] }} x {{ q }}</span><b>Rs {{ p['price'] * q }}</b></div>{% else %}<p class="muted">Your cart is empty.</p>{% endfor %}
-{% if rows %}<p><b>Total: Rs {{ total }}</b></p>
-{% if needs_rx %}<p class="flash">Your cart has a prescription item. Submit a <a href="/care?category=Medicine">medicine request</a> for veterinary review.</p>{% endif %}
-<form method="post" class="card" id="checkoutForm"><input type="hidden" name="csrf" value="{{ csrf_token }}">
-  {% if g.user and g.user['points'] %}<label class="check"><input type="checkbox" name="use_points"> Use paw points (up to 20% off)</label>{% endif %}
-  <div class="row" style="margin:0 0 8px; justify-content:flex-start; gap:8px;">
-    <button class="btn alt" type="button" id="useLocationBtn">Use current location</button>
-    <span class="muted" id="locationStatus">Location not set yet</span>
-  </div>
-  <label>Delivery address<input id="addressInput" type="text" name="address" placeholder="House no, street, landmark" required></label>
-  <label>City<input id="cityInput" type="text" name="city" placeholder="Enter your city" required></label>
-  <label>Payment method<select name="payment_method">
-    <option>Cash on Delivery</option>
-
-  </select></label>
-  <button class="btn">Place order</button>
-</form>
-<script>
-  const useLocationBtn = document.getElementById('useLocationBtn');
-  const addressInput = document.getElementById('addressInput');
-  const cityInput = document.getElementById('cityInput');
-  const locationStatus = document.getElementById('locationStatus');
-
-  useLocationBtn && useLocationBtn.addEventListener('click', () => {
-    if (!navigator.geolocation) {
-      locationStatus.textContent = 'Geolocation is not supported in this browser.';
-      return;
-    }
-
-    locationStatus.textContent = 'Detecting your location...';
-    navigator.geolocation.getCurrentPosition(async (position) => {
-      const { latitude, longitude } = position.coords;
-      try {
-        const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`);
-        const data = await response.json();
-        const displayAddress = data.display_name || 'Current location';
-        const city = data.address?.city || data.address?.town || data.address?.village || data.address?.municipality || 'Current Location';
-        addressInput.value = displayAddress;
-        cityInput.value = city;
-        locationStatus.textContent = 'Current location detected';
-      } catch (error) {
-        addressInput.value = `Lat ${latitude.toFixed(4)}, Lon ${longitude.toFixed(4)}`;
-        cityInput.value = 'Current Location';
-        locationStatus.textContent = 'Location found, but address lookup failed';
-      }
-    }, () => {
-      locationStatus.textContent = 'Location access denied. Please enter manually.';
-    }, {
-      enableHighAccuracy: true,
-      timeout: 15000,
-      maximumAge: 0
-    });
-  });
-</script>{% endif %}{% endblock %}
+{% extends 'base.html' %}{% block body %}
+{% set count=rows|sum(attribute=1) %}
+{% set points=[g.user.points,total//5]|min if g.user else 0 %}
+<div class="checkout-page">
+<nav class="journey" aria-label="Checkout progress">{% for l in ['Cart','Address','Payment','Confirmation'] %}<button type="button" data-step="{{loop.index}}" {{'disabled' if not loop.first}}><b>{{loop.index}}</b>{{l}}</button>{% endfor %}</nav>
+{% if rows %}
+<div class="checkout-grid"><div>
+<section id="basket"><div class="line"><h1>Shopping cart</h1><span class="tag">{{count}} item{{'s' if count!=1}}</span></div>
+{% for p,q in rows %}<article class="card cart-product">
+{% if p.photo_path and p.photo_source and p.licence %}<img src="{{url_for('static',filename=p.photo_path)}}" alt="{{p.brand}} {{p.name}}">{% endif %}
+<div class="grow"><div class="row"><small>{{p.brand}} · {{p.pack or p.category}}</small><b class="push">₹{{p.price*q}}</b></div>
+<h3><a href="/product/{{p.id}}">{{p.name}}</a></h3>
+<div class="row"><small>₹{{p.price}} each</small><small class="{{'danger' if q>p.stock else 'available'}}">{{p.stock}} in stock</small></div>
+<form class="row basket-actions" action="/cart/add/{{p.id}}" method="post">{% include 'token.html' %}<input type="hidden" name="origin" value="cart">
+<div class="quantity"><button name="action" value="decrease" aria-label="Decrease quantity" {{'disabled' if q<=1}}>−</button><input type="number" name="qty" min="1" max="{{p.stock}}" value="{{q}}" aria-label="Quantity" onchange="this.form.requestSubmit(this.form.querySelector('[value=set]'))"><button name="action" value="increase" aria-label="Increase quantity" {{'disabled' if q>=p.stock}}>+</button><button hidden name="action" value="set">Update</button></div>
+<button name="action" class="push" value="save" formnovalidate>{{icon('heart',17)}} {{'Saved' if p.saved else 'Wishlist'}}</button>
+<button name="action" value="remove" formnovalidate class="danger">{{icon('trash',17)}} Remove</button></form></div></article>{% endfor %}
+<a class="btn alt" href="/shop">← Continue Shopping</a></section>
+<form method="post" id="checkout" data-subtotal="{{total}}" data-points="{{points}}">{% include 'token.html' %}<input type="hidden" name="key" value="{{key}}"><input type="hidden" name="delivery_form" value="1">
+<section id="addressStep" hidden><h1>Delivery address</h1>
+{% for a in addresses %}<label class="card saved"><input type="radio" name="address_id" value="{{a.id}}" {{'checked' if loop.first}}><span>{{a.customer}} · {{a.mobile}}<small>{{a.house}}, {{a.street}} {{a.landmark}}, {{a.city}}, {{a.state}} {{a.pin}}</small></span></label>{% endfor %}
+<label class="saved card"><input type="radio" value="" name="address_id" {{'checked' if not addresses}}>{{icon('plus')}} Add New Address</label>
+<fieldset id="deliveryFields" class="card"><div class="line"><h3>Contact & location</h3><button class="btn alt" type="button" id="locateAddress">{{icon('pin',16)}} Use Current Location</button></div><small role="status" id="locationMessage"></small>
+<div class="address-grid">
+{% for k,l,auto,value in [('customer','Customer name','name',g.user.name if g.user else ''),('mobile','Mobile number','tel-national',g.user.phone if g.user else ''),('house','House / flat number','address-line1',''),('street','Street','address-line2',last.address if last and not addresses else ''),('landmark','Landmark (optional)','address-line3',''),('city','City','address-level2',last.city if last and not addresses else ''),('state','State','address-level1',''),('pin','PIN code','postal-code','')] %}
+<label>{{l}}<input name="{{k}}" autocomplete="{{auto}}" value="{{value or ''}}" maxlength="100" {{'required' if k!='landmark'}} {% if k=='pin' %}inputmode="numeric" pattern="[1-9][0-9]{5}" title="Six-digit PIN code"{% elif k=='mobile' %}type="tel" inputmode="numeric" pattern="[0-9]{10}" title="10-digit mobile number"{% endif %}></label>{% endfor %}</div>
+<label><input type="checkbox" name="save_address" checked> Save Address for next time</label></fieldset></section>
+<section id="paymentStep" hidden><h1>Payment method</h1><div class="card payment-card">
+<div class="payable"><span>Total payable</span><strong data-total>₹{{total}}</strong></div>
+<div class="methods">{% for m in methods %}<label><span class="method-mark m{{loop.index}}">{{icon('truck' if loop.last else 'qr' if m=='UPI QR Code' else 'wallet',22)}}</span><span class="method-title">{{'Scan UPI QR Code' if m=='UPI QR Code' else m}}</span><input class="push" type="radio" name="payment_method" value="{{m}}" {{'checked' if loop.first}}></label>{% endfor %}</div>
+<p class="notice">{{icon('lock',16)}} UPI simulation · No real payment will be collected.</p>
+<label id="pointsRow" hidden><input type="checkbox" name="use_points"> Redeem ₹{{points}} in paw points</label>
+<button class="btn wide" id="place">Continue to Pay {{icon('arrow')}}</button></div></section></form>
+</div><aside class="card totals"><h2>Order summary</h2>
+<div class="line">Total items <b>{{count}}</b></div><div class="line">Subtotal <b>₹{{total}}</b></div><div class="line">Delivery charges <b class="available">Free</b></div><div class="line">Discount <b id="discount">− ₹0</b></div>
+<label>Coupon code<input form="checkout" name="coupon" placeholder="Try PAW10" maxlength="20"></label><small id="promoMessage" role="status">Use PAW10 for 10% off</small>
+<div class="line"><strong>Final payable</strong><strong data-total aria-live="polite">₹{{total}}</strong></div>
+{% if g.user %}<button class="btn wide" type="button" id="forward">Proceed to Checkout {{icon('arrow')}}</button>{% else %}<a class="btn wide" href="/login">Sign in to checkout</a>{% endif %}
+<small class="trust">{{icon('lock',15)}} Secure checkout · Server-checked prices</small></aside></div>
+<script src="/static/checkout.js?v=3" defer></script>
+{% else %}<div class="card pay">{{icon('cart',42)}}<h1>Your cart is empty</h1><a href="/shop" class="btn">Browse pet essentials</a></div>{% endif %}</div>{% endblock %}

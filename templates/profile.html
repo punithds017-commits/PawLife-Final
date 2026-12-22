@@ -1,19 +1,37 @@
 {% extends 'base.html' %}{% block body %}
-<h1>{{ item.name }}</h1><p>{{ item.email }} &middot; {{ item.role }} &middot; {{ item.state }} &middot; {{ "Identity reviewed" if item.verified else "Identity not yet reviewed" }}</p>
+<span class="eyebrow">Profile & settings</span><h1>{{ item.name }}</h1><p>{{ item.email }} &middot; {{ item.role }} &middot; {{ item.state }} &middot; {{ "Identity reviewed" if item.verified else "Identity not yet reviewed" }}</p>
 {% if item.role!='admin' %}
-<form class="card narrow" method="post" enctype="multipart/form-data">
+{% if draft %}<p class="notice">Draft restored. Reattach any unsaved files before submitting.</p>{% endif %}
+<form class="card narrow" id="profileWizard" method="post" enctype="multipart/form-data">
 {% include 'token.html' %}
-<label>Name<input required name="name" value="{{ item.name }}"></label>
-<label>Phone<input name="phone" value="{{ item.phone or '' }}"></label>
-{% include 'location.html' %}
+<progress id="stepbar" max="3" value="1"></progress>
+<section><h2>1 · Contact details</h2><label>Name<input required name="name" value="{{ item.name }}"></label>
+<label>Phone<input name="phone" {{ "required" if item.role!="owner" }} value="{{ item.phone or '' }}"></label>
+{% include 'location.html' %}</section><section><h2>2 · Profile details</h2>
 {% if item.role!='owner' %}
 <p>Provide coordinates, phone, credentials and evidence for approval. Changing name, credentials, hospital coordinates or hospital radius requires a new review.</p>
 {% for k,l in [('address','Business address'),('credentials','Licence or qualifications, certifications and years of experience'),('description','About, services and specialties'),('hours','Operating hours and availability'),('radius','Coverage in km (blank uses platform default)')] %}
-<label>{{ l }}<input name="{{ k }}" value="{{ item[k]|int if k=='radius' and item[k] else item[k] or '' }}"></label>{% endfor %}
+<label>{{ l }}<input name="{{ k }}" {% if k=='credentials' %}required{% elif k=='radius' %}type="number" min="1" max="500"{% endif %} value="{{ (item[k]|int if k=="radius" and item[k] else item[k] or '') }}"></label>{% endfor %}
 {% if item.role=='hospital' %}<label><input type="checkbox" name="emergency" {{ 'checked' if item.emergency }}>Accept emergencies</label>{% endif %}
-{% for k,l in [('photo','Profile photo'),('portfolio','Portfolio or facility photo'),('proof','Private verification document')] %}
-<label>{{ l }} (JPEG, PNG or WebP)<input type="file" name="{{ k }}"></label>{% if item[k] %}<a href="/image/{{ k }}/{{ item.id }}">View saved image</a>{% endif %}{% endfor %}
-{% endif %}<button class="btn">Save profile</button></form>{% endif %}
+{% endif %}{% for k,l in [('photo','Profile photo'),('portfolio','Portfolio or facility photo'),('proof','Private verification document')] if item.role!='owner' or k=='photo' %}
+<label>{{ l }} (JPEG, PNG or WebP)<input type="file" name="{{ k }}"></label>{% if item[k] and k!="proof" %}<a href="/image/{{ k }}/{{ item.id }}">View saved image</a>{% endif %}{% endfor %}
+</section><section><h2>3 · Review & submit</h2><p id="review"></p><button class="btn">Save profile</button></section>
+<div class="row"><button type="button" id="back">Back</button><button class="btn alt" name="draft" value="1" formnovalidate>Save draft</button><button type="button" id="next" class="btn">Continue</button></div></form>
+<script>
+(()=>{
+ const form=document.querySelector('#profileWizard'),parts=[...form.querySelectorAll('section')],back=document.querySelector('#back'),next=document.querySelector('#next');
+ if({{(item.role!='owner')|tojson}}){form.elements.lat.required=true;form.elements.lon.required=true}
+ let index=0;
+ function show(){
+ parts.forEach((part,i)=>part.hidden=i!==index);
+ back.hidden=!index;next.hidden=index===2;
+ document.querySelector('#stepbar').value=index+1;
+ document.querySelector('#review').textContent=[...new FormData(form)].filter(([k,v])=>k!=='csrf'&&typeof v==='string'&&v).map(([k,v])=>k+' · '+v).join('  /  ');
+ }
+ next.onclick=()=>{if([...parts[index].querySelectorAll('input')].every(el=>el.reportValidity())){index++;show()}};
+ back.onclick=()=>{index--;show()};show();
+})();
+</script>{% endif %}
 <form class="card narrow" method="post">{% include 'token.html' %}<h2>Change password</h2>
 <label>Current password<input required type="password" name="current"></label>
 <label>New password<input required type="password" name="password" minlength="10"></label>
